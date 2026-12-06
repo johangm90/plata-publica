@@ -87,6 +87,10 @@ pub fn bajar(dir: &Path) -> Result<()> {
     if let Err(e) = paralizadas(dir) {
         println!("  aviso: no pude actualizar las obras paralizadas ({e:#})");
     }
+    // Proveedores inhabilitados (OECE, CONOSCE): el listado se renueva cada semana.
+    if let Err(e) = archivo(crate::sancionados::ARCHIVO, &dir.join("sancionados.csv")) {
+        println!("  aviso: no pude actualizar los proveedores sancionados ({e:#})");
+    }
     Ok(())
 }
 

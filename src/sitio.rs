@@ -9,6 +9,7 @@ use crate::fetch::ANIO;
 use crate::gasto::{Gasto, Monto, Municipalidad};
 use crate::obras::{Obra, Obras};
 use crate::paralizadas::{Paralizada, Paralizadas};
+use crate::sancionados::{Sancion, Sancionados};
 use crate::texto::*;
 use anyhow::Result;
 use std::{
@@ -128,13 +129,14 @@ struct Hoy<'a> {
     contratos: &'a str,
     autoridades: &'a Autoridades,
     paralizadas: &'a Paralizadas,
+    sancionados: &'a Sancionados,
     mes: usize,
     /// Porcentaje del año que ya transcurrió.
     anio_pct: u32,
     dias_restantes: i64,
 }
 
-pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
+pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, sancionados: &Sancionados, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
@@ -151,6 +153,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
         contratos: fecha_contratos,
         autoridades,
         paralizadas,
+        sancionados,
         mes: partes(fecha).map(|p| p.1).unwrap_or(12),
         anio_pct: (100 * dia / total) as u32,
         dias_restantes: total - dia,
@@ -880,6 +883,7 @@ fn pagina_guia(hoy: &Hoy) -> String {
 <li><b>Obras para preguntar</b><p class=\"sub\">Cuatro señales: la Contraloría la registra como paralizada, el costo se duplicó o más desde que se aprobó, ya pasó la fecha prevista de fin y no está terminada, o el costo incluye arbitrajes con contratistas. Las tres últimas salen de los datos del MEF y no prueban nada malo por sí solas.</p></li>\
 <li><b>Sin concurso</b><p class=\"sub\">Contratación directa: la entidad elige al proveedor sin competencia. La ley la permite en casos como emergencias o cuando hay un único proveedor. Se marca cuando pasa de S/ 20 de cada S/ 100 contratados.</p></li>\
 <li><b>Un proveedor concentra</b><p class=\"sub\">Un solo proveedor recibió la mitad o más de lo que la entidad contrató en el año. A veces es solo una obra grande.</p></li>\
+<li><b>Proveedor inhabilitado</b><p class=\"sub\">El Tribunal de Contrataciones le prohibió contratar con el Estado por un tiempo o para siempre. Casi siempre la sanción llega después de la firma: el contrato sigue siendo válido, pero conviene saber con quién se contrató.</p></li>\
 <li><b>Contrato</b><p class=\"sub\">Un acuerdo firmado este año entre una entidad pública y una empresa o persona. Se muestra quién lo ganó, por cuánto y con qué tipo de concurso.</p></li>\
 <li><b>Consorcio</b><p class=\"sub\">Varias empresas que se juntan para ganar un contrato. Aquí se puede ver cuáles son.</p></li>\
 </ul></div>"
@@ -894,7 +898,7 @@ fn pagina_guia(hoy: &Hoy) -> String {
 <li><b>Algunos datos son poco precisos</b><p class=\"sub\">En regiones pequeñas las encuestas tienen pocos casos. Cuando el INEI lo advierte, la página lo dice.</p></li>\
 </ul></div>",
     );
-    let fuentes: [(&str, String, (&str, &str)); 9] = [
+    let fuentes: [(&str, String, (&str, &str)); 10] = [
         ("Presupuesto y gasto", format!("Se actualiza cada noche. Datos al {}.", fecha_larga(hoy.fecha)), F_GASTO),
         ("Obras", "Se actualiza cada noche. Costo, pagos y avance de cada inversión.".to_string(), F_OBRAS),
         ("Contratos", format!("Datos al {}. Se actualizan a mano cada cierto tiempo, porque el portal no permite la descarga automática.", fecha_larga(hoy.contratos)), F_CONTRATOS),
@@ -908,6 +912,11 @@ fn pagina_guia(hoy: &Hoy) -> String {
             "Obras paralizadas",
             if hoy.paralizadas.corte.is_empty() { "Informe trimestral de la Contraloría.".to_string() } else { format!("Informe trimestral de la Contraloría; el actual es a {}. Cada noche se busca si hay uno nuevo.", hoy.paralizadas.corte) },
             F_PARALIZADAS,
+        ),
+        (
+            "Proveedores inhabilitados",
+            if hoy.sancionados.corte.is_empty() { "Listado semanal del OECE.".to_string() } else { format!("Listado del Tribunal de Contrataciones que el OECE renueva cada semana; el actual es al {}.", fecha_larga(&hoy.sancionados.corte)) },
+            F_SANCIONADOS,
         ),
         ("Población", "Proyección del INEI para cada distrito.".to_string(), F_POBLACION),
         ("Pobreza", "Informe anual del INEI; sale cada mayo con el dato del año anterior.".to_string(), ("INEI, cifras de pobreza 2025", "https://www.gob.pe/institucion/inei/informes-publicaciones/8087825-cifras-de-pobreza-2025")),
@@ -1153,6 +1162,128 @@ fn compras<'a>(contratos: impl Iterator<Item = &'a Contrato>) -> Compras<'a> {
     r
 }
 
+const F_SANCIONADOS: (&str, &str) = ("OECE, proveedores sancionados por el Tribunal de Contrataciones", crate::sancionados::PORTAL);
+
+/// Un proveedor inhabilitado que tiene contratos en la lista.
+struct Inhabilitado<'a> {
+    ruc: &'a str,
+    nombre: &'a str,
+    sancion: &'a Sancion,
+    /// Contratos firmados con la inhabilitación en vigor, y los firmados antes de ella.
+    durante: Vec<&'a Contrato>,
+    antes: Vec<&'a Contrato>,
+    /// Nombre del consorcio, si contrató como integrante de uno.
+    consorcio: Option<&'a str>,
+}
+
+/// Cruza los contratos con el listado de inhabilitados: por el RUC del proveedor
+/// o, si es un consorcio, por el de cada integrante.
+fn inhabilitados<'a>(contratos: impl Iterator<Item = &'a Contrato>, consorcios: &'a Consorcios, hoy: &Hoy<'a>) -> Vec<Inhabilitado<'a>> {
+    let corte = hoy.sancionados.corte.as_str();
+    let mut por_ruc: HashMap<&str, Inhabilitado> = HashMap::new();
+    if corte.is_empty() {
+        return Vec::new();
+    }
+    for k in contratos {
+        let id = k.proveedor_id.trim_start_matches("PE-RUC-");
+        let mut partes: Vec<(&str, &str, Option<&str>)> = Vec::new();
+        if es_ruc(id) {
+            partes.push((id, k.proveedor.as_str(), None));
+        } else {
+            for m in consorcios.get(id).into_iter().flatten() {
+                partes.push((m.ruc.as_str(), m.nombre.as_str(), Some(k.proveedor.as_str())));
+            }
+        }
+        for (ruc, nombre, consorcio) in partes {
+            let lista = hoy.sancionados.de(ruc);
+            // Vale la inhabilitación en vigor el día de la firma; si no hay, la que rige hoy.
+            let en_firma = lista.iter().find(|s| s.vigente(&k.firma));
+            let Some(sancion) = en_firma.or_else(|| lista.iter().find(|s| s.vigente(corte) && s.desde.as_str() > k.firma.as_str())) else { continue };
+            let e = por_ruc.entry(ruc).or_insert(Inhabilitado { ruc, nombre, sancion, durante: Vec::new(), antes: Vec::new(), consorcio });
+            if en_firma.is_some() {
+                if e.durante.is_empty() {
+                    e.sancion = sancion;
+                }
+                e.durante.push(k);
+            } else {
+                e.antes.push(k);
+            }
+        }
+    }
+    let mut salida: Vec<Inhabilitado> = por_ruc.into_values().collect();
+    let monto = |l: &[&Contrato]| l.iter().map(|k| k.monto).sum::<f64>();
+    salida.sort_by(|a, b| monto(&b.durante).total_cmp(&monto(&a.durante)).then(monto(&b.antes).total_cmp(&monto(&a.antes))).then(a.ruc.cmp(b.ruc)));
+    salida
+}
+
+fn fila_inhabilitado(i: &Inhabilitado) -> String {
+    let monto = |l: &[&Contrato]| l.iter().map(|k| k.monto).sum::<f64>();
+    let s = i.sancion;
+    let periodo = if s.hasta.is_empty() { format!("desde el {}, definitiva", fecha_larga(&s.desde)) } else { format!("del {} al {}", fecha_larga(&s.desde), fecha_larga(&s.hasta)) };
+    let mut h = format!("<li><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div>", esc(&titulo(&reponer_enie(i.nombre))), soles(monto(&i.durante) + monto(&i.antes)));
+    if let Some(c) = i.consorcio {
+        write!(h, "<p class=\"sub\">Contrató como integrante de {}; el monto es el del contrato completo.</p>", esc(&titulo(&reponer_enie(c)))).unwrap();
+    }
+    let enlaces = |l: &[&Contrato]| l.iter().take(3).map(|k| format!("<a href=\"{PROCESO}{}\">{}</a>", esc(&k.ocid), fecha_larga(&k.firma))).collect::<Vec<_>>().join(", ");
+    if !i.durante.is_empty() {
+        write!(h, "<div class=\"fila-chip\"><span class=\"chip lento\">{}Firma dentro de la inhabilitación</span></div><p class=\"sub\">{} por {} con fecha de firma dentro del periodo de inhabilitación, según el listado: {}.</p>", icono("circle-dot"), plural(i.durante.len(), "contrato", "contratos"), soles(monto(&i.durante)), enlaces(&i.durante)).unwrap();
+    }
+    if !i.antes.is_empty() {
+        write!(h, "<div class=\"fila-chip\"><span class=\"chip reg\">{}Inhabilitado después de firmar</span></div><p class=\"sub\">{} por {} firmados antes de la sanción: {}.</p>", icono("circle-dot"), plural(i.antes.len(), "contrato", "contratos"), soles(monto(&i.antes)), enlaces(&i.antes)).unwrap();
+    }
+    let motivo = motivo_breve(&s.motivo);
+    let motivo = if motivo.is_empty() { String::new() } else { format!(" Motivo: {}.", esc(&motivo)) };
+    write!(h, "<p class=\"sub\">Inhabilitación {periodo} (resolución {}).{motivo} <a href=\"{PROVEEDOR}{}\">Ficha oficial del proveedor</a></p></li>", esc(&s.resolucion), i.ruc).unwrap();
+    h
+}
+
+/// Las causas de la ley son largas y a veces vienen varias juntas: se resumen las más comunes.
+fn motivo_breve(s: &str) -> String {
+    let m = s.to_lowercase();
+    let mut partes = Vec::new();
+    for (clave, breve) in [
+        ("documentos falsos", "presentar documentos falsos o adulterados"),
+        ("información inexacta", "presentar información inexacta"),
+        ("estando impedido", "contratar con el Estado estando impedido"),
+        ("resuelva el contrato", "ocasionar que la entidad resuelva el contrato"),
+        ("perfeccionar el contrato", "no firmar el contrato que ganó"),
+    ] {
+        if m.contains(clave) {
+            partes.push(breve.to_string());
+        }
+    }
+    if partes.is_empty() && !m.is_empty() {
+        // Otra causa: su primera frase.
+        let corta = s.split(['*', ',']).next().unwrap_or(s).trim();
+        let mut c = corta.chars();
+        partes.push(c.next().map(|p| p.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default());
+    }
+    partes.join(" y ")
+}
+
+fn bloque_inhabilitados(lista: &[Inhabilitado], hoy: &Hoy) -> String {
+    if lista.is_empty() {
+        return String::new();
+    }
+    let mut h = format!(
+        "<div class=\"carta\" id=\"sancionados\"><h2>Proveedores inhabilitados</h2><p class=\"sub\">Empresas y personas con contratos de {ANIO} que figuran en el listado de inhabilitados para contratar con el Estado del Tribunal de Contrataciones, al {}. Una sanción puede estar suspendida por un juez o en revisión: la ficha oficial tiene el estado al día.</p><ul>",
+        fecha_larga(&hoy.sancionados.corte)
+    );
+    for i in lista.iter().take(5) {
+        h.push_str(&fila_inhabilitado(i));
+    }
+    h.push_str("</ul>");
+    if lista.len() > 5 {
+        write!(h, "<details class=\"mas\"><summary>Ver los otros {}</summary><ul>", lista.len() - 5).unwrap();
+        for i in lista.iter().skip(5).take(100) {
+            h.push_str(&fila_inhabilitado(i));
+        }
+        h.push_str("</ul></details>");
+    }
+    write!(h, "{}</div>", fuente(&[F_SANCIONADOS, F_CONTRATOS, F_CONSORCIOS])).unwrap();
+    h
+}
+
 /// Con menos contratos que estos no tiene sentido hablar de concentración.
 const MIN_CONTRATOS: usize = 5;
 
@@ -1361,9 +1492,10 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
             write!(c, "<p class=\"sub\"><a href=\"{PROCESO}{}\">{}</a>, {}</p>", esc(&k.ocid), esc(&titulo(&reponer_enie(&k.proveedor))), soles(k.monto)).unwrap();
         }
         write!(c, "</details><a class=\"boton\" href=\"../../contratos/\">Ver los contratos de {region}</a>{}</div>", fuente(&[F_CONTRATOS])).unwrap();
+        c.push_str(&bloque_inhabilitados(&inhabilitados(contratos.iter().copied(), consorcios, hoy), hoy));
     }
 
-    let c = con_indice(c, &[("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos")]);
+    let c = con_indice(c, &[("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos"), ("sancionados", "Inhabilitados")]);
     armar(
         Pagina {
             titulo: &format!("{nombre}: presupuesto, alcalde y obras {ANIO}"),
@@ -1828,6 +1960,13 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
         }
         write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
+    let sancionados = inhabilitados(lista.iter(), consorcios, hoy);
+    if std::env::var("PLATA_DEPURAR").is_ok() {
+        for i in &sancionados {
+            println!("inhabilitado: {nombre} | {} {} | durante {} antes {} | {}..{}", i.ruc, i.nombre, i.durante.len(), i.antes.len(), i.sancion.desde, i.sancion.hasta);
+        }
+    }
+    c.push_str(&bloque_inhabilitados(&sancionados, hoy));
     if !entidades.is_empty() {
         c.push_str("<div class=\"carta\" id=\"entidades\"><h2>Las entidades que más contrataron</h2><ul>");
         for e in entidades.iter().take(10) {
@@ -1881,7 +2020,7 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
         write!(c, "<p class=\"sub\">No se suman {} en dólares u otra moneda.</p>", plural(r.contratos.otras_monedas, "contrato", "contratos")).unwrap();
     }
 
-    let c = con_indice(c, &[("como", "Cómo se eligió"), ("empresas", "Empresas"), ("consorcios", "En varios consorcios"), ("directa", "Sin concurso"), ("concentrado", "Un solo proveedor"), ("entidades", "Entidades"), ("lista", "Los contratos")]);
+    let c = con_indice(c, &[("como", "Cómo se eligió"), ("empresas", "Empresas"), ("consorcios", "En varios consorcios"), ("directa", "Sin concurso"), ("concentrado", "Un solo proveedor"), ("sancionados", "Inhabilitados"), ("entidades", "Entidades"), ("lista", "Los contratos")]);
     armar(
         Pagina {
             titulo: &format!("Contratos del Estado en {nombre} {ANIO}: empresas y montos"),

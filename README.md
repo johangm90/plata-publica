@@ -65,6 +65,10 @@ llevar su enlace.
   anexo 1 en Excel. `plata bajar` busca cada noche el informe más reciente. Se
   cruza con las obras del MEF por el código único de inversión (CUI) y con cada
   distrito por nombre.
+- **Proveedores inhabilitados**: OECE (CONOSCE), listado semanal de sancionados
+  con inhabilitación por el Tribunal de Contrataciones
+  (`reportes/sancionados/sancionados.csv`). Se cruza por RUC con los contratos
+  del año, incluidos los integrantes de consorcios.
 - **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
   que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
   que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se
