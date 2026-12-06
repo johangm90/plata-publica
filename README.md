@@ -87,6 +87,9 @@ llevar su enlace.
   2014: Putumayo (Loreto) se rehízo uniendo distritos
   (`scripts/putumayo.geojson`), y los distritos creados después no tienen
   dibujo, aunque sí aparecen en la lista de su provincia.
+- **Buscador** en la portada: `buscar.txt` (regiones, provincias, municipalidades,
+  las obras y empresas que aparecen en las listas) se descarga al tocar la caja;
+  la lógica está en `static/buscar.js`.
 - **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
   que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
   que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se

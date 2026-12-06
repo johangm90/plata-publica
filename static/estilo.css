@@ -102,6 +102,13 @@ html{scroll-behavior:smooth}
 .idx{position:sticky;top:0;z-index:3;display:flex;gap:.4rem;overflow-x:auto;margin:.7rem -1rem 0;padding:.55rem 1rem;background:var(--fondo);scrollbar-width:none}
 .idx::-webkit-scrollbar{display:none}
 .idx a{flex:none;padding:.45rem .85rem;border-radius:99px;background:var(--carta);color:var(--tinta);text-decoration:none;font-size:.88rem;font-weight:650;border:1px solid var(--linea)}
+#br{list-style:none;margin:.45rem 0 0;padding:0;max-height:60vh;overflow-y:auto;background:var(--carta);border:1px solid var(--linea);border-radius:12px}
+#br li{padding:0;margin:0}
+#br li+li{border-top:1px solid var(--linea)}
+#br a{display:block;padding:.6rem .9rem;color:inherit;text-decoration:none}
+#br b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#br span{display:block;font-size:.82rem;color:var(--suave);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bc:empty{display:none}
 .busca{position:sticky;top:0;z-index:3;background:var(--fondo);margin:0 -1rem;padding:.1rem 1rem .7rem}
 select{width:100%;font:inherit;font-weight:650;color:inherit;padding:.8rem .9rem;margin-top:.45rem;border:1.5px solid var(--verde);border-radius:12px;background:var(--carta)}
 .mas summary{font-size:.92rem;font-weight:500;color:var(--verde);margin-top:.3rem}

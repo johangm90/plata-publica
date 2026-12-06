@@ -33,6 +33,7 @@ const ICONOS: &str = include_str!("../static/iconos.txt");
 /// Población proyectada a 2026 por el INEI: "ubigeo|habitantes" (departamentos, provincias y distritos).
 /// Indicadores del INEI por departamento (ver scripts/indicadores.py).
 const MAPA_JS: &str = include_str!("../static/mapa.js");
+const BUSCAR_JS: &str = include_str!("../static/buscar.js");
 /// Contorno de las provincias de cada departamento (ver scripts/provincias.py).
 const PROVINCIAS: &str = include_str!("../static/provincias.txt");
 const DISTRITOS: &str = include_str!("../static/distritos.txt");
@@ -218,6 +219,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
             rutas.push(format!("{carpeta}/"));
         }
     }
+    fs::write(dist.join("buscar.txt"), indice(&orden))?;
     // Para los buscadores: la lista de páginas y la fecha de los datos.
     let mut mapa = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
     for ruta in &rutas {
@@ -321,7 +323,7 @@ fn armar(p: Pagina, hoy: &Hoy) -> String {
     )
     .unwrap();
     if p.tabs.is_some() {
-        write!(h, "<a href=\"{raiz}\">Cambiar de región</a>").unwrap();
+        write!(h, "<a href=\"{raiz}#b\">Buscar</a>").unwrap();
     }
     h.push_str("</header><main>");
     // "S/" nunca debe quedar solo al final de una línea.
@@ -1105,11 +1107,44 @@ fn datos_mapa(orden: &[&Region]) -> (String, String) {
     (botones, datos)
 }
 
+/// Índice del buscador de la portada: una línea `tipo|nombre|detalle|dirección` por
+/// región, provincia, municipalidad, obra y empresa. El orden es el de aparición.
+fn indice(orden: &[&Region]) -> String {
+    let limpio = |s: &str| s.replace(['|', '\n'], " ");
+    let (mut reg, mut prov, mut muni, mut obra, mut emp) = (String::new(), String::new(), String::new(), String::new(), String::new());
+    for r in orden {
+        let (s, n) = (r.depto.slug, r.depto.nombre);
+        writeln!(reg, "r|{n}||{s}/").unwrap();
+        for p in provincias_de(r) {
+            writeln!(prov, "p|{}|{n}|{s}/provincias/{}/", limpio(&p.nombre), p.ruta).unwrap();
+        }
+        let lugares = lugares_de(r);
+        let rutas = rutas_munis(&r.gasto.municipalidades);
+        for m in &r.gasto.municipalidades {
+            let Some(ruta) = rutas.get(m.ejecutora.as_str()) else { continue };
+            writeln!(muni, "m|{}|Provincia de {}, {n}|{s}/municipalidades/{ruta}/", limpio(&municipalidad(&m.nombre)), titulo(&m.provincia)).unwrap();
+        }
+        for o in r.obras.lista.iter().take(MAX_OBRAS) {
+            let lugar = if o.distrito.is_empty() { n.to_string() } else { format!("{}, {n}", titulo(&o.distrito)) };
+            writeln!(obra, "o|{}|{lugar}|{s}/obras/#q={}", limpio(&nombre_breve(&oracion(&o.nombre, &lugares), 110)), o.codigo).unwrap();
+        }
+        let mut vistas: Vec<&str> = Vec::new();
+        for k in r.contratos.lista.iter().take(MAX_CONTRATOS) {
+            if !vistas.contains(&k.proveedor.as_str()) {
+                vistas.push(&k.proveedor);
+                let q = sin_tildes(&k.proveedor).replace(['|', '#', '%'], " ");
+                writeln!(emp, "e|{}|Contratos en {n}|{s}/contratos/#q={}", limpio(&titulo(&k.proveedor)), q.trim()).unwrap();
+            }
+        }
+    }
+    reg + &prov + &muni + &obra + &emp
+}
+
 // ---------------------------------------------------------------- páginas
 
 fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
     let p = pct(pais.total.gastado, pais.total.presupuesto);
-    let mut c = String::from("<h1>¿Cómo se gasta la plata de tu región?</h1><p>Cuánto tiene, en qué se va y qué resultados se ven. Elige tu región o tócala en el mapa.</p><div class=\"busca\"><label for=\"r\">Tu región</label><select id=\"r\"><option value=\"\">Elige una región</option>");
+    let mut c = String::from("<h1>¿Cómo se gasta la plata de tu región?</h1><p>Cuánto tiene, en qué se va y qué resultados se ven. Busca tu distrito, elige tu región o tócala en el mapa.</p><div class=\"busca\"><label for=\"b\">Busca un distrito, una obra o una empresa</label><input id=\"b\" type=\"search\" autocomplete=\"off\" enterkeyhint=\"search\" placeholder=\"Por ejemplo: Characato\"><ul id=\"br\" hidden></ul><p class=\"sub\" id=\"bc\" aria-live=\"polite\"></p></div><div><label for=\"r\">O elige tu región</label><select id=\"r\"><option value=\"\">Elige una región</option>");
     let mut alfabetico: Vec<&&Region> = orden.iter().collect();
     alfabetico.sort_by_key(|r| r.depto.slug);
     for r in alfabetico {
@@ -1153,7 +1188,7 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
             raiz: "./",
             tabs: None,
             cuerpo: &c,
-            guion: &format!("document.getElementById('r').onchange=e=>{{if(e.target.value)location.href=e.target.value}};const D={{{datos}}};{MAPA_JS}"),
+            guion: &format!("document.getElementById('r').onchange=e=>{{if(e.target.value)location.href=e.target.value}};const D={{{datos}}};{MAPA_JS}{BUSCAR_JS}"),
         },
         hoy,
     )
