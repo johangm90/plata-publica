@@ -802,6 +802,8 @@ fn pagina_guia(hoy: &Hoy) -> String {
 <li><b>Por persona</b><p class=\"sub\">El presupuesto dividido entre los habitantes que el INEI calcula para este año. Sirve para comparar lugares de distinto tamaño.</p></li>\
 <li><b>Obra: pagado y avance</b><p class=\"sub\">«Pagado» es cuánta plata del costo total ya se gastó. «Avance» es cuánto de la obra está hecho, según lo registra la propia entidad. Si se pagó mucho y se avanzó poco, vale la pena preguntar.</p></li>\
 <li><b>Obras para preguntar</b><p class=\"sub\">Tres señales que salen de los datos del MEF: el costo se duplicó o más desde que se aprobó, ya pasó la fecha prevista de fin y la obra no está terminada, o el costo incluye arbitrajes con contratistas. No prueban nada malo por sí solas.</p></li>\
+<li><b>Sin concurso</b><p class=\"sub\">Contratación directa: la entidad elige al proveedor sin competencia. La ley la permite en casos como emergencias o cuando hay un único proveedor. Se marca cuando pasa de S/ 20 de cada S/ 100 contratados.</p></li>\
+<li><b>Un proveedor concentra</b><p class=\"sub\">Un solo proveedor recibió la mitad o más de lo que la entidad contrató en el año. A veces es solo una obra grande.</p></li>\
 <li><b>Contrato</b><p class=\"sub\">Un acuerdo firmado este año entre una entidad pública y una empresa o persona. Se muestra quién lo ganó, por cuánto y con qué tipo de concurso.</p></li>\
 <li><b>Consorcio</b><p class=\"sub\">Varias empresas que se juntan para ganar un contrato. Aquí se puede ver cuáles son.</p></li>\
 </ul></div>"
@@ -1040,6 +1042,34 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
     )
 }
 
+/// Resumen de los contratos de una entidad: (total, sin concurso, mayor proveedor: id, nombre, monto, contratos).
+struct Compras<'a> {
+    total: f64,
+    contratos: usize,
+    directa: f64,
+    mayor: (&'a str, &'a str, f64),
+}
+
+fn compras<'a>(contratos: impl Iterator<Item = &'a Contrato>) -> Compras<'a> {
+    let mut r = Compras { total: 0.0, contratos: 0, directa: 0.0, mayor: ("", "", 0.0) };
+    let mut por_proveedor: HashMap<&str, (&str, f64)> = HashMap::new();
+    for k in contratos {
+        r.total += k.monto;
+        r.contratos += 1;
+        if k.metodo == "Contratación Directa" {
+            r.directa += k.monto;
+        }
+        por_proveedor.entry(k.proveedor_id.as_str()).or_insert((k.proveedor.as_str(), 0.0)).1 += k.monto;
+    }
+    if let Some((id, (nombre, monto))) = por_proveedor.into_iter().max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)) {
+        r.mayor = (id, nombre, monto);
+    }
+    r
+}
+
+/// Con menos contratos que estos no tiene sentido hablar de concentración.
+const MIN_CONTRATOS: usize = 5;
+
 /// Contratos firmados por una municipalidad. El OECE no usa los códigos del MEF: se
 /// cruza por nombre, y solo si ese nombre no se repite en la región.
 fn contratos_de<'a>(m: &Municipalidad, r: &'a Region) -> Vec<&'a Contrato> {
@@ -1193,13 +1223,33 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         empresas.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
         write!(
             c,
-            "<div class=\"carta\" id=\"contratos\"><h2>A quién le contrató</h2><p class=\"sub\">En {ANIO} firmó {} por {} con {}. Datos al {}.</p><ul>",
+            "<div class=\"carta\" id=\"contratos\"><h2>A quién le contrató</h2><p class=\"sub\">En {ANIO} firmó {} por {} con {}. Datos al {}.</p>",
             plural(contratos.len(), "contrato", "contratos"),
             soles(total),
             plural(empresas.len(), "proveedor", "proveedores"),
             fecha_larga(hoy.contratos)
         )
         .unwrap();
+        let k = compras(contratos.iter().copied());
+        if k.contratos >= MIN_CONTRATOS {
+            let mut etiquetas = String::new();
+            let mut notas = String::new();
+            if k.mayor.2 >= 0.5 * k.total {
+                write!(etiquetas, "<span class=\"chip reg\">{}Un proveedor concentra</span>", icono("circle-dot")).unwrap();
+                write!(notas, "<p class=\"sub\">Un solo proveedor recibió S/ {} de cada S/ 100 contratados. Puede ser una obra grande; vale la pena mirar cuál.</p>", pct(k.mayor.2, k.total)).unwrap();
+            }
+            if k.directa >= 0.2 * k.total {
+                write!(etiquetas, "<span class=\"chip reg\">{}Mucho sin concurso</span>", icono("circle-dot")).unwrap();
+                write!(notas, "<p class=\"sub\">S/ {} de cada S/ 100 se contrataron de forma directa, sin concurso. La ley lo permite en casos como emergencias.</p>", pct(k.directa, k.total)).unwrap();
+            } else if k.directa > 0.0 {
+                write!(notas, "<p class=\"sub\">Sin concurso (contratación directa): {}.</p>", soles(k.directa)).unwrap();
+            }
+            if !etiquetas.is_empty() {
+                write!(c, "<div class=\"fila-chip\">{etiquetas}</div>").unwrap();
+            }
+            c.push_str(&notas);
+        }
+        c.push_str("<ul>");
         for (id, (empresa, monto, n)) in empresas.iter().take(5) {
             let ruc = id.trim_start_matches("PE-RUC-");
             let ficha = if es_ruc(ruc) { format!(" <a href=\"{PROVEEDOR}{ruc}\">Ficha oficial del proveedor</a>") } else { String::new() };
@@ -1632,6 +1682,57 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
     }
 
     let entidades = agrupar(lista, |k| (k.comprador_id.as_str(), k.comprador.as_str()));
+    // Dos señales por entidad: cuánto contrató sin concurso y cuánto se lleva su mayor proveedor.
+    let resumenes: Vec<(&Grupo, Compras)> = entidades
+        .iter()
+        .filter(|e| e.contratos >= MIN_CONTRATOS && e.monto >= 1_000_000.0)
+        .map(|e| (e, compras(lista.iter().filter(|k| k.comprador_id == e.id))))
+        .collect();
+    let mut directas: Vec<&(&Grupo, Compras)> = resumenes.iter().filter(|(_, k)| k.directa >= 0.2 * k.total).collect();
+    directas.sort_by(|a, b| (b.1.directa / b.1.total).total_cmp(&(a.1.directa / a.1.total)));
+    if !directas.is_empty() {
+        c.push_str(
+            "<div class=\"carta\" id=\"directa\"><h2>Entidades que más contrataron sin concurso</h2>\
+<p class=\"sub\">Parte de lo contratado este año que fue por contratación directa. La ley la permite en casos como emergencias o proveedor único; cuando pesa mucho, vale la pena preguntar por qué. Solo entidades con al menos 5 contratos y S/ 1 millón.</p><ul>",
+        );
+        for (e, k) in directas.iter().take(10) {
+            let p = pct(k.directa, k.total);
+            write!(
+                c,
+                "<li><div class=\"t\"><b>{}</b></div>{}<div class=\"t\"><p class=\"sub\"><b>S/ {p}</b> de cada S/ 100, sin concurso</p><span class=\"n sub\">{} de {}</span></div><p class=\"sub\"><a href=\"{ENTIDAD}{}\">Ficha oficial de la entidad</a></p></li>",
+                esc(&titulo(e.nombre)),
+                barra(p),
+                soles(k.directa),
+                soles(k.total),
+                esc(e.id),
+            )
+            .unwrap();
+        }
+        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS])).unwrap();
+    }
+    let mut concentradas: Vec<&(&Grupo, Compras)> = resumenes.iter().filter(|(_, k)| k.mayor.2 >= 0.5 * k.total).collect();
+    concentradas.sort_by(|a, b| b.1.mayor.2.total_cmp(&a.1.mayor.2));
+    if !concentradas.is_empty() {
+        c.push_str(
+            "<div class=\"carta\" id=\"concentrado\"><h2>Entidades donde un proveedor se lleva la mayor parte</h2>\
+<p class=\"sub\">Un solo proveedor recibió la mitad o más de lo que la entidad contrató este año. Puede ser una obra grande que pesa mucho; por eso es una pregunta, no una acusación. Solo entidades con al menos 5 contratos y S/ 1 millón.</p><ul>",
+        );
+        for (e, k) in concentradas.iter().take(10) {
+            let p = pct(k.mayor.2, k.total);
+            write!(
+                c,
+                "<li><div class=\"t\"><b>{}</b></div>{}<div class=\"t\"><p class=\"sub\"><b>S/ {p}</b> de cada S/ 100 para {}</p><span class=\"n sub\">{} de {}</span></div>{}</li>",
+                esc(&titulo(e.nombre)),
+                barra(p),
+                esc(&titulo(&reponer_enie(k.mayor.1))),
+                soles(k.mayor.2),
+                soles(k.total),
+                integrantes(k.mayor.0, consorcios),
+            )
+            .unwrap();
+        }
+        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+    }
     if !entidades.is_empty() {
         c.push_str("<div class=\"carta\" id=\"entidades\"><h2>Las entidades que más contrataron</h2><ul>");
         for e in entidades.iter().take(10) {
@@ -1685,7 +1786,7 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
         write!(c, "<p class=\"sub\">No se suman {} en dólares u otra moneda.</p>", plural(r.contratos.otras_monedas, "contrato", "contratos")).unwrap();
     }
 
-    let c = con_indice(c, &[("como", "Cómo se eligió"), ("empresas", "Empresas"), ("consorcios", "En varios consorcios"), ("entidades", "Entidades"), ("lista", "Los contratos")]);
+    let c = con_indice(c, &[("como", "Cómo se eligió"), ("empresas", "Empresas"), ("consorcios", "En varios consorcios"), ("directa", "Sin concurso"), ("concentrado", "Un solo proveedor"), ("entidades", "Entidades"), ("lista", "Los contratos")]);
     armar(
         Pagina {
             titulo: &format!("Contratos del Estado en {nombre} {ANIO}: empresas y montos"),
