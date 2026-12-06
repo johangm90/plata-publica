@@ -1154,16 +1154,12 @@ fn indice(orden: &[&Region]) -> String {
 
 fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
     let p = pct(pais.total.gastado, pais.total.presupuesto);
-    let mut c = String::from("<h1>¿Cómo se gasta la plata de tu región?</h1><p>Cuánto tiene, en qué se va y qué resultados se ven. Busca tu distrito, elige tu región o tócala en el mapa.</p><div class=\"busca\"><label for=\"b\">Busca un distrito, una obra o una empresa</label><input id=\"b\" type=\"search\" autocomplete=\"off\" enterkeyhint=\"search\" placeholder=\"Por ejemplo: Characato\"><ul id=\"br\" hidden></ul><p class=\"sub\" id=\"bc\" aria-live=\"polite\"></p></div><div><label for=\"r\">O elige tu región</label><select id=\"r\"><option value=\"\">Elige una región</option>");
-    let mut alfabetico: Vec<&&Region> = orden.iter().collect();
-    alfabetico.sort_by_key(|r| r.depto.slug);
-    for r in alfabetico {
-        write!(c, "<option value=\"{}/\">{}</option>", r.depto.slug, r.depto.nombre).unwrap();
-    }
-    c.push_str("</select></div><div class=\"carta\"><h2 id=\"mt\">Cuánto gastó cada región</h2><p class=\"sub\" id=\"ms\">El número es cuánto gastó de cada S/ 100 que tiene este año. Lima se cuenta sin los ministerios.</p>");
+    // Arriba va lo mínimo, para que el mapa se vea sin bajar: título, buscador y mapa.
+    let mut c = String::from("<h1>¿Cómo se gasta la plata de tu región?</h1><div class=\"busca\"><input id=\"b\" type=\"search\" autocomplete=\"off\" enterkeyhint=\"search\" aria-label=\"Busca un distrito, una obra o una empresa\" placeholder=\"Busca tu distrito, una obra o una empresa\"><ul id=\"br\" hidden></ul><p class=\"sub\" id=\"bc\" aria-live=\"polite\"></p></div><div class=\"carta\"><h2 id=\"mt\">Cuánto gastó cada región</h2>");
     let (opciones, datos) = datos_mapa(orden);
     c.push_str(&opciones);
     c.push_str(&mapa(orden));
+    c.push_str("<p class=\"sub\" id=\"ms\">El número es cuánto gastó de cada S/ 100 que tiene este año. Lima se cuenta sin los ministerios.</p>");
     write!(
         c,
         "</div><div class=\"carta\"><p class=\"sub\">Todo el Perú, al {}</p><p class=\"grande\">El Estado gastó S/ {p} de cada S/ 100</p>{}{}</div>",
@@ -1198,7 +1194,7 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
             raiz: "./",
             tabs: None,
             cuerpo: &c,
-            guion: &format!("document.getElementById('r').onchange=e=>{{if(e.target.value)location.href=e.target.value}};const D={{{datos}}};{MAPA_JS}{BUSCAR_JS}"),
+            guion: &format!("const D={{{datos}}};{MAPA_JS}{BUSCAR_JS}"),
         },
         hoy,
     )
