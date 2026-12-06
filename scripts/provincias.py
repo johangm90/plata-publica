@@ -6,6 +6,17 @@ https://github.com/juaneladio/peru-geojson (Mozilla Public License 2.0).
 
 Uso: python3 scripts/provincias.py ruta/al/peru_provincial_simple.geojson
 
+Ese archivo es anterior a 2014 y no trae la provincia de Putumayo (Loreto), que
+se separó de Maynas. scripts/putumayo.geojson corrige las dos: sale de unir los
+distritos de peru_distrital_simple.geojson (mismo repositorio) con mapshaper:
+
+    mapshaper peru_distrital_simple.geojson -filter 'IDPROV=="1601"' \
+      -each 'FIRST_IDPR=(IDDIST=="160109"||IDDIST=="160114")?"1608":"1601", NOMBPROV=FIRST_IDPR=="1608"?"PUTUMAYO":"MAYNAS"' \
+      -dissolve FIRST_IDPR copy-fields=NOMBPROV -o scripts/putumayo.geojson precision=0.0001
+
+(Putumayo y Teniente Manuel Clavero eran distritos de Maynas; de ellos salieron
+los cuatro distritos de la provincia nueva.)
+
 Formato de salida, un bloque por departamento:
     #04 300 262            (código, ancho y alto del dibujo)
     0401|AREQUIPA|x|y|área|M…Z  (código de provincia, nombre, punto para la etiqueta, área del dibujo, trazo)
@@ -26,9 +37,20 @@ def area_y_centro(a):
         s += k; cx += (x0 + x1) * k; cy += (y0 + y1) * k
     return (abs(s) / 2, (cx / (3 * s), cy / (3 * s))) if s else (0, a[0])
 
+def dentro(pt, a):
+    x, y = pt; c = False
+    for (x0, y0), (x1, y1) in zip(a, a[1:] + a[:1]):
+        if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+            c = not c
+    return c
+
 def main(ruta):
     deptos = defaultdict(lambda: defaultdict(lambda: {"nombre": "", "anillos": []}))
-    for f in json.load(open(ruta, encoding="utf-8"))["features"]:
+    import os
+    arreglo = json.load(open(os.path.join(os.path.dirname(__file__), "putumayo.geojson"), encoding="utf-8"))["features"]
+    rehechas = {f["properties"]["FIRST_IDPR"] for f in arreglo}
+    originales = [f for f in json.load(open(ruta, encoding="utf-8"))["features"] if f["properties"]["FIRST_IDPR"] not in rehechas]
+    for f in originales + arreglo:
         p = f["properties"]
         cod = p["FIRST_IDPR"]
         d = deptos[cod[:2]][cod]
@@ -55,7 +77,9 @@ def main(ruta):
                         xy.append(q); ultimo = q
                 if len(xy) < 3:
                     continue
-                mayor = max(mayor, area_y_centro(xy))
+                area, centro = area_y_centro(xy)
+                # En una provincia alargada o curva el centro cae fuera: sin etiqueta (área 0).
+                mayor = max(mayor, (area if dentro(centro, xy) else 0, centro))
                 trazo += "M" + "L".join(f"{x:g},{y:g}" for x, y in xy) + "Z"
             cx, cy = mayor[1]
             salida.append(f"{cod}|{provs[cod]['nombre']}|{cx:.1f}|{cy:.1f}|{mayor[0]:.0f}|{trazo}")

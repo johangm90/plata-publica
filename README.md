@@ -82,8 +82,8 @@ llevar su enlace.
 - **Mapa de provincias** en cada región: `static/provincias.txt`, generado con
   `scripts/provincias.py` a partir de `peru_provincial_simple.geojson`
   (juaneladio/peru-geojson). Se pinta con el gasto de las municipalidades de
-  cada provincia. El contorno no trae la provincia de Putumayo (Loreto, creada
-  en 2014): aparece dentro de Maynas.
+  cada provincia. El contorno original no trae la provincia de Putumayo
+  (Loreto, creada en 2014): se rehízo uniendo distritos (`scripts/putumayo.geojson`).
 - **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
   que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
   que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se
