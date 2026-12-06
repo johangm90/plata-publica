@@ -30,7 +30,11 @@ pub struct Municipalidad {
     pub provincia: String,
     /// Nombre del distrito donde está (para cruzarla con otras fuentes).
     pub distrito: String,
+    /// Código de la unidad ejecutora en el MEF.
+    pub ejecutora: String,
     pub total: Monto,
+    pub funciones: HashMap<String, Monto>,
+    pub tipos: HashMap<String, Monto>,
 }
 
 /// El gasto dentro de un territorio: una región o todo el país.
@@ -78,7 +82,7 @@ impl Acumulador {
 }
 
 /// De mayor a menor presupuesto.
-fn ordenar(mapa: HashMap<String, Monto>) -> Vec<(String, Monto)> {
+pub fn ordenar(mapa: HashMap<String, Monto>) -> Vec<(String, Monto)> {
     let mut v: Vec<_> = mapa.into_iter().collect();
     v.sort_by(|a, b| b.1.presupuesto.total_cmp(&a.1.presupuesto));
     v
@@ -162,11 +166,15 @@ pub fn leer(zip: &Path) -> Result<Pais> {
                                     nombre: txt(c_ejec_nom).to_string(),
                                     provincia: txt(c_prov).to_string(),
                                     distrito: txt(c_dist).to_string(),
+                                    ejecutora: txt(c_ejec).to_string(),
                                     ..Default::default()
                                 },
                             );
                         }
-                        a.munis.get_mut(txt(c_ejec)).unwrap().total.sumar(pim, dev);
+                        let muni = a.munis.get_mut(txt(c_ejec)).unwrap();
+                        muni.total.sumar(pim, dev);
+                        sumar_en(&mut muni.funciones, txt(c_funcion), pim, dev);
+                        sumar_en(&mut muni.tipos, txt(c_generica), pim, dev);
                     }
                 }
                 _ => {}

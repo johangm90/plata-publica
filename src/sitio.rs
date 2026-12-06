@@ -179,6 +179,12 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
         peso += escribir(dist, &format!("{s}/obras"), &pagina_obras(r, &por_obra, &hoy), &[n, "Obras"])?;
         peso += escribir(dist, &format!("{s}/contratos"), &pagina_contratos(r, consorcios, &hoy), &[n, "Contratos"])?;
         rutas.extend([format!("{s}/"), format!("{s}/municipalidades/"), format!("{s}/obras/"), format!("{s}/contratos/")]);
+        for (ejecutora, ruta) in rutas_munis(&r.gasto.municipalidades) {
+            let Some(m) = r.gasto.municipalidades.iter().find(|m| m.ejecutora == ejecutora) else { continue };
+            let carpeta = format!("{s}/municipalidades/{ruta}");
+            peso += escribir(dist, &carpeta, &pagina_municipalidad(m, r, &por_obra, consorcios, &hoy), &[n, "Municipalidades", &municipalidad(&m.nombre)])?;
+            rutas.push(format!("{carpeta}/"));
+        }
     }
     // Para los buscadores: la lista de páginas y la fecha de los datos.
     let mut mapa = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
@@ -400,7 +406,45 @@ fn alcalde_de<'a>(m: &Municipalidad, depto: &str, hoy: &Hoy<'a>) -> Option<&'a A
     hallado.filter(|a| a.vigente(hoy.fecha))
 }
 
-fn fila_municipalidad(m: &Municipalidad, depto: &str, hoy: &Hoy, con_busqueda: bool) -> String {
+/// Carpeta de cada municipalidad de la región (por su código de ejecutora): "cerro-colorado",
+/// "arequipa-provincial". Si dos se llaman igual, se añade la provincia.
+fn rutas_munis(munis: &[Municipalidad]) -> HashMap<&str, String> {
+    let base = |m: &Municipalidad| ruta_de(&municipalidad(&m.nombre));
+    let mut veces: HashMap<String, usize> = HashMap::new();
+    for m in munis {
+        *veces.entry(base(m)).or_default() += 1;
+    }
+    let mut usadas: HashSet<String> = HashSet::new();
+    let mut salida = HashMap::new();
+    for m in munis {
+        let mut ruta = base(m);
+        if veces[&ruta] > 1 {
+            ruta = format!("{ruta}-{}", ruta_de(&m.provincia));
+        }
+        if ruta.is_empty() || !usadas.insert(ruta.clone()) {
+            ruta = format!("{ruta}-{}", m.ejecutora);
+            usadas.insert(ruta.clone());
+        }
+        salida.insert(m.ejecutora.as_str(), ruta);
+    }
+    salida
+}
+
+/// "Arequipa (provincial)" -> "arequipa-provincial".
+fn ruta_de(nombre: &str) -> String {
+    let mut r = String::new();
+    for c in sin_tildes(nombre).chars() {
+        let c = if c == 'ñ' || c == '¥' { 'n' } else { c };
+        if c.is_ascii_alphanumeric() {
+            r.push(c);
+        } else if !r.ends_with('-') && !r.is_empty() {
+            r.push('-');
+        }
+    }
+    r.trim_end_matches('-').to_string()
+}
+
+fn fila_municipalidad(m: &Municipalidad, depto: &str, hoy: &Hoy, enlace: &str, con_busqueda: bool) -> String {
     let nombre = municipalidad(&m.nombre);
     let p = pct(m.total.gastado, m.total.presupuesto);
     let alcalde = alcalde_de(m, depto, hoy);
@@ -410,7 +454,7 @@ fn fila_municipalidad(m: &Municipalidad, depto: &str, hoy: &Hoy, con_busqueda: b
         String::new()
     };
     format!(
-        "<li{attr}><div class=\"t\"><b>{}</b><span class=\"n\">{p}%</span></div>{}\
+        "<li{attr}><div class=\"t\"><b><a href=\"{enlace}/\">{}</a></b><span class=\"n\">{p}%</span></div>{}\
 <div class=\"t\"><p class=\"sub\">Gastó {} de {}{}<br>Provincia de {}{}</p>{}</div></li>",
         esc(&nombre),
         barra(p),
@@ -939,8 +983,9 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
     lentas.sort_by(|a, b| (a.total.gastado / a.total.presupuesto).total_cmp(&(b.total.gastado / b.total.presupuesto)));
     if lentas.len() > 3 {
         write!(c, "<div class=\"carta\" id=\"municipios\"><h2>Las municipalidades que menos han gastado</h2><p class=\"sub\">Entre las {} que tienen más de {}.</p><ul>", lentas.len(), soles(PISO_COMPARACION)).unwrap();
+        let rutas = rutas_munis(munis);
         for m in lentas.iter().take(4) {
-            c.push_str(&fila_municipalidad(m, r.depto.mef, hoy, false));
+            c.push_str(&fila_municipalidad(m, r.depto.mef, hoy, &format!("municipalidades/{}", rutas[m.ejecutora.as_str()]), false));
         }
         write!(c, "</ul><a class=\"boton\" href=\"municipalidades/\">Ver las {} municipalidades</a>{}</div>", munis.len(), fuente(&[F_GASTO, F_POBLACION])).unwrap();
     }
@@ -995,6 +1040,205 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
     )
 }
 
+/// Contratos firmados por una municipalidad. El OECE no usa los códigos del MEF: se
+/// cruza por nombre, y solo si ese nombre no se repite en la región.
+fn contratos_de<'a>(m: &Municipalidad, r: &'a Region) -> Vec<&'a Contrato> {
+    // (¿es provincial?, palabras del nombre sin «municipalidad distrital de»).
+    let limpio = |n: &str| {
+        let n: String = sin_tildes(n).chars().map(|c| if c == 'ñ' || c == '¥' { 'n' } else if c.is_ascii_alphanumeric() { c } else { ' ' }).collect();
+        let provincial = n.contains("provincial") || n.contains("metropolitana");
+        let palabras: Vec<String> = n.split_whitespace().skip_while(|p| ["municipalidad", "distrital", "provincial", "de"].contains(p)).map(str::to_string).collect();
+        (provincial, palabras)
+    };
+    let (prov, mio) = limpio(&m.nombre);
+    if mio.is_empty() || r.gasto.municipalidades.iter().filter(|o| limpio(&o.nombre) == (prov, mio.clone())).count() != 1 {
+        return Vec::new();
+    }
+    // Compradores de la región que son municipalidades del mismo tipo.
+    let mut compradores: HashMap<&str, Vec<String>> = HashMap::new();
+    for c in &r.contratos.lista {
+        if !compradores.contains_key(c.comprador_id.as_str()) && sin_tildes(&c.comprador).starts_with("municipalidad") {
+            let (p, n) = limpio(&c.comprador);
+            if p == prov {
+                compradores.insert(c.comprador_id.as_str(), n);
+            }
+        }
+    }
+    // El mismo nombre; o con un artículo o «villa de» delante («La Villa de Cayma» es
+    // Cayma); o con una sola letra distinta en un nombre largo («Ccapacmarca»).
+    const RELLENO: [&str; 7] = ["la", "el", "los", "las", "de", "del", "villa"];
+    let igual = |n: &Vec<String>| *n == mio;
+    let con_relleno = |n: &Vec<String>| {
+        let (largo, corto) = if n.len() > mio.len() { (n, &mio) } else { (&mio, n) };
+        largo.len() > corto.len() && largo.ends_with(corto) && largo[..largo.len() - corto.len()].iter().all(|p| RELLENO.contains(&p.as_str()))
+    };
+    let casi = |n: &Vec<String>| {
+        let (a, b) = (n.concat(), mio.concat());
+        a.len() >= 8 && crate::autoridades::diferencia(&a, &b) == 1
+    };
+    let reglas: [&dyn Fn(&Vec<String>) -> bool; 3] = [&igual, &con_relleno, &casi];
+    for (i, regla) in reglas.iter().enumerate() {
+        let hallados: Vec<&str> = compradores.iter().filter(|(_, n)| regla(n)).map(|(id, _)| *id).collect();
+        match hallados[..] {
+            [] => continue,
+            [id] => {
+                if i > 0 && std::env::var("PLATA_DEPURAR").is_ok() {
+                    eprintln!("contratos aproximado: {} -> {}", m.nombre, compradores[id].join(" "));
+                }
+                return r.contratos.lista.iter().filter(|c| c.comprador_id == id).collect();
+            }
+            _ => return Vec::new(),
+        }
+    }
+    Vec::new()
+}
+
+/// La página de una municipalidad: su plata, su alcalde, sus obras y sus contratos.
+fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, Vec<&Contrato>>, consorcios: &Consorcios, hoy: &Hoy) -> String {
+    let nombre = nombre_propio(&m.nombre);
+    let region = r.depto.nombre;
+    let p = pct(m.total.gastado, m.total.presupuesto);
+    let provincial = m.nombre.contains("PROVINCIAL") || m.nombre.contains("METROPOLITANA");
+    let mut c = format!(
+        "<p class=\"sub\" style=\"margin-top:1rem\"><a href=\"../\">Municipalidades de {region}</a></p><h1 style=\"margin-top:.3rem\">{}</h1><div class=\"fila-chip\">{}<span class=\"sub\">Provincia de {}, {region}</span></div><!--idx-->",
+        esc(&nombre),
+        chip(p, hoy),
+        esc(&nombre_propio(&m.provincia))
+    );
+    write!(c, "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO}, al {}</p><p class=\"grande\">Gastó S/ {p} de cada S/ 100</p>{}{}", fecha_larga(hoy.fecha), medidor(p, hoy), trio(&m.total)).unwrap();
+    // La provincial atiende a toda la provincia; la distrital, a su distrito.
+    let (ubigeo, de_donde) = if provincial { (format!("{}00", &m.ubigeo[..4.min(m.ubigeo.len())]), "de la provincia") } else { (m.ubigeo.clone(), "del distrito") };
+    if let Some(h) = habitantes(&ubigeo).filter(|h| *h > 0) {
+        write!(c, "<p>Son {} habitantes {de_donde}: el presupuesto equivale a <b>{} por persona</b>.</p>", miles(h), soles_exactos(m.total.presupuesto / h as f64)).unwrap();
+    }
+    let municipal = &r.gasto.municipal;
+    write!(
+        c,
+        "<p class=\"sub\">Todas las municipalidades de {region} juntas gastaron S/ {} de cada S/ 100.</p>{}</div>",
+        pct(municipal.gastado, municipal.presupuesto),
+        fuente(&[F_GASTO, F_POBLACION])
+    )
+    .unwrap();
+
+    // Quién gobierna.
+    if !hoy.autoridades.fecha.is_empty() {
+        c.push_str("<div class=\"carta\" id=\"alcalde\"><h2>¿Quién gobierna?</h2>");
+        match alcalde_de(m, r.depto.mef, hoy) {
+            Some(a) => {
+                let cargo = match (a.mujer, provincial) {
+                    (true, true) => "Alcaldesa provincial",
+                    (true, false) => "Alcaldesa distrital",
+                    (false, true) => "Alcalde provincial",
+                    (false, false) => "Alcalde distrital",
+                };
+                // El periodo municipal dura cuatro años y termina un 31 de diciembre.
+                let inicio = partes(&a.hasta).map(|(anio, _, _)| format!("{}-01-01", anio - 3)).unwrap_or_else(|| a.desde.clone());
+                write!(c, "<ul>{}</ul>", fila_autoridad(cargo, a, &inicio)).unwrap();
+                if !a.hasta.is_empty() {
+                    write!(c, "<p class=\"sub\">Su periodo termina el {}.</p>", fecha_larga(&a.hasta)).unwrap();
+                }
+            }
+            None => c.push_str("<p class=\"sub\">El archivo del JNE no trae a quien ocupa hoy la alcaldía. Aparecerá aquí cuando lo publique.</p>"),
+        }
+        write!(c, "<p class=\"sub\">Archivo del JNE del {}.</p>{}</div>", fecha_larga(&hoy.autoridades.fecha), fuente(&[F_JNE])).unwrap();
+    }
+
+    // En qué y en qué tipo de cosas.
+    let funciones = crate::gasto::ordenar(m.funciones.clone());
+    if !funciones.is_empty() {
+        write!(c, "<div class=\"carta\" id=\"en-que\"><h2>¿En qué se gasta?</h2><p class=\"sub\">De cada S/ 100 de su presupuesto, cuánto va a cada cosa.</p>{}{}</div>", partes_de(&funciones, m.total.presupuesto, 6, funcion), fuente(&[F_GASTO])).unwrap();
+    }
+    let tipos = crate::gasto::ordenar(m.tipos.clone());
+    if !tipos.is_empty() {
+        write!(c, "<div class=\"carta\" id=\"tipo\"><h2>¿Sueldos, compras u obras?</h2>{}{}</div>", partes_de(&tipos, m.total.presupuesto, 5, tipo_de_gasto), fuente(&[F_GASTO])).unwrap();
+    }
+
+    // Obras que ejecuta esta municipalidad.
+    let obras: Vec<&Obra> = r.obras.lista.iter().filter(|o| o.ejecutora == m.ejecutora).collect();
+    if !obras.is_empty() {
+        let lugares = lugares_de(r);
+        let con = |clave: &str| obras.iter().filter(|o| senales(o, hoy.fecha).iter().any(|s| s.0 == clave)).count();
+        let mut avisos = Vec::new();
+        for (clave, uno, varios) in [("alerta-costo", "duplicó su costo", "duplicaron su costo"), ("alerta-plazo", "tiene el plazo vencido", "tienen el plazo vencido"), ("alerta-arbitraje", "tiene arbitrajes", "tienen arbitrajes")] {
+            match con(clave) {
+                0 => {}
+                1 => avisos.push(format!("1 {uno}")),
+                n => avisos.push(format!("{n} {varios}")),
+            }
+        }
+        write!(
+            c,
+            "<div class=\"carta\" id=\"obras\"><h2>Sus obras</h2><p class=\"sub\">Tiene {} con presupuesto este año.{} Estas son las de mayor costo.</p><ul>",
+            plural(obras.len(), "obra", "obras"),
+            if avisos.is_empty() { String::new() } else { format!(" De ellas, {}.", avisos.join(", ")) }
+        )
+        .unwrap();
+        for o in obras.iter().take(5) {
+            c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy.fecha, false));
+        }
+        write!(c, "</ul><a class=\"boton\" href=\"../../obras/\">Ver las obras más grandes de {region}</a>{}</div>", fuente(&[F_OBRAS])).unwrap();
+    }
+
+    // Contratos que firmó este año.
+    let contratos = contratos_de(m, r);
+    if !contratos.is_empty() {
+        let total: f64 = contratos.iter().map(|k| k.monto).sum();
+        let mut empresas: HashMap<&str, (&str, f64, usize)> = HashMap::new();
+        for k in &contratos {
+            let e = empresas.entry(k.proveedor_id.as_str()).or_insert((k.proveedor.as_str(), 0.0, 0));
+            e.1 += k.monto;
+            e.2 += 1;
+        }
+        let mut empresas: Vec<(&str, (&str, f64, usize))> = empresas.into_iter().collect();
+        empresas.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
+        write!(
+            c,
+            "<div class=\"carta\" id=\"contratos\"><h2>A quién le contrató</h2><p class=\"sub\">En {ANIO} firmó {} por {} con {}. Datos al {}.</p><ul>",
+            plural(contratos.len(), "contrato", "contratos"),
+            soles(total),
+            plural(empresas.len(), "proveedor", "proveedores"),
+            fecha_larga(hoy.contratos)
+        )
+        .unwrap();
+        for (id, (empresa, monto, n)) in empresas.iter().take(5) {
+            let ruc = id.trim_start_matches("PE-RUC-");
+            let ficha = if es_ruc(ruc) { format!(" <a href=\"{PROVEEDOR}{ruc}\">Ficha oficial del proveedor</a>") } else { String::new() };
+            write!(
+                c,
+                "<li><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div><p class=\"sub\">{}: S/ {} de cada S/ 100 que contrató.{ficha}</p>{}</li>",
+                esc(&titulo(&reponer_enie(empresa))),
+                soles(*monto),
+                plural(*n, "contrato", "contratos"),
+                pct(*monto, total),
+                integrantes(id, consorcios)
+            )
+            .unwrap();
+        }
+        c.push_str("</ul><details class=\"mas\"><summary>Ver sus contratos más grandes</summary>");
+        for k in contratos.iter().take(8) {
+            write!(c, "<p class=\"sub\"><a href=\"{PROCESO}{}\">{}</a>, {}</p>", esc(&k.ocid), esc(&titulo(&reponer_enie(&k.proveedor))), soles(k.monto)).unwrap();
+        }
+        write!(c, "</details><a class=\"boton\" href=\"../../contratos/\">Ver los contratos de {region}</a>{}</div>", fuente(&[F_CONTRATOS])).unwrap();
+    }
+
+    let c = con_indice(c, &[("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("contratos", "Contratos")]);
+    armar(
+        Pagina {
+            titulo: &format!("{nombre}: presupuesto, alcalde y obras {ANIO}"),
+            descripcion: &format!(
+                "La {nombre} ({region}) gastó {} de {} en {ANIO}. Mira quién es su alcalde, en qué gasta, cómo van sus obras y a quién le contrata.",
+                soles(m.total.gastado),
+                soles(m.total.presupuesto)
+            ),
+            raiz: "../../../",
+            tabs: Some((Tab::Municipios, "../../")),
+            cuerpo: &c,
+            guion: "",
+        },
+        hoy,
+    )
+}
+
 fn pagina_municipalidades(r: &Region, hoy: &Hoy) -> String {
     let (nombre, munis) = (r.depto.nombre, &r.gasto.municipalidades);
     let mut c = format!("<h1>Municipalidades de {nombre}</h1>");
@@ -1017,8 +1261,9 @@ fn pagina_municipalidades(r: &Region, hoy: &Hoy) -> String {
         write!(c, "</ul><p class=\"sub\">Las de Lima Metropolitana son las de la provincia de Lima.</p>{}</div>", fuente(&[F_GASTO])).unwrap();
     }
     c.push_str("<div class=\"carta\"><ul>");
+    let rutas = rutas_munis(munis);
     for m in munis {
-        c.push_str(&fila_municipalidad(m, r.depto.mef, hoy, true));
+        c.push_str(&fila_municipalidad(m, r.depto.mef, hoy, &rutas[m.ejecutora.as_str()], true));
     }
     if !hoy.autoridades.fecha.is_empty() {
         write!(c, "</ul><p class=\"sub\">Alcaldes según el archivo del JNE del {}. Donde no aparece el alcalde, ese archivo no trae a quien ocupa hoy el cargo.</p><ul hidden>", fecha_larga(&hoy.autoridades.fecha)).unwrap();

@@ -35,14 +35,14 @@ pub struct Autoridades {
 
 /// El JNE usa los códigos de ubicación del RENIEC, distintos de los del INEI que
 /// usa el MEF: los lugares se cruzan por nombre, sin tildes ni signos.
-fn clave(nombre: &str) -> String {
+pub fn clave(nombre: &str) -> String {
     let c: String = crate::texto::sin_tildes(nombre).chars().filter_map(|c| if c == 'ñ' || c == '¥' { Some('n') } else if c.is_ascii_alphanumeric() { Some(c) } else { None }).collect();
     // El MEF escribe «PROV. CALLAO».
     c.strip_prefix("prov").filter(|r| r.len() > 3).unwrap_or(&c).to_string()
 }
 
 /// Letras de diferencia entre dos nombres (distancia de edición).
-fn diferencia(a: &str, b: &str) -> usize {
+pub fn diferencia(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut fila: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {

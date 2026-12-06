@@ -60,6 +60,10 @@ llevar su enlace.
   cruzan por nombre. Solo se muestra a quien el archivo da como vigente en la
   fecha de los datos: cuando el JNE publique a las autoridades del periodo
   siguiente, aparecen solas.
+- **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
+  que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
+  que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se
+  cruzan por nombre con reglas estrictas; si el nombre es dudoso, no se muestran.
 - **Resultados**: series por departamento del «Índice temático» del INEI
   (anemia, desnutrición crónica, agua, luz, internet y analfabetismo).
   `scripts/indicadores.py` las convierte en `static/indicadores.txt`; el INEI

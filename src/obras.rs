@@ -8,6 +8,8 @@ pub struct Obra {
     pub codigo: String,
     pub nombre: String,
     pub entidad: String,
+    /// Código de la unidad que ejecuta la obra (el mismo que usa el archivo de gasto).
+    pub ejecutora: String,
     pub provincia: String,
     pub distrito: String,
     /// Costo total actualizado de la obra.
@@ -50,6 +52,7 @@ pub fn leer(ruta: &Path) -> Result<HashMap<String, Obras>> {
     let (c_costo, c_antes, c_dev, c_pim) =
         (col("COSTO_ACTUALIZADO")?, col("DEVEN_ACUMUL_ANIO_ANT")?, col("DEV_ANIO_ACTUAL")?, col("PIM_ANIO_ACTUAL")?);
     let (c_tiene, c_fisico) = (col("TIENE_AVAN_FISICO")?, col("AVANCE_FISICO")?);
+    let c_ejec = col("SEC_EJEC")?;
     let (c_ini, c_fin) = (col("FEC_INI_EJECUCION")?, col("FEC_FIN_EJECUCION")?);
     let (c_viable, c_laudo, c_fin_fis, c_benef) = (col("MONTO_VIABLE")?, col("MONTO_LAUDO")?, col("FEC_FIN_EJEC_FISICA")?, col("NUM_HABITANTES_BENEF")?);
 
@@ -72,6 +75,7 @@ pub fn leer(ruta: &Path) -> Result<HashMap<String, Obras>> {
             codigo: txt(c_cui).to_string(),
             nombre: txt(c_nombre).to_string(),
             entidad: txt(c_entidad).to_string(),
+            ejecutora: txt(c_ejec).trim_end_matches(".0").to_string(),
             provincia: limpio(c_prov),
             distrito: limpio(c_dist),
             costo: num(c_costo),
