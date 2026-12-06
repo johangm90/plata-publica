@@ -142,6 +142,8 @@ struct Hoy<'a> {
     proveedores: &'a HashMap<String, String>,
     /// Cómo terminó el año anterior cada región y municipalidad.
     anterior: &'a Resumen,
+    /// Todas las municipalidades del país, para comparar cada una con las de su tamaño.
+    pares: &'a [Par],
     /// El año que se muestra ya terminó (el MEF todavía no publica el siguiente).
     cerrado: bool,
     mes: usize,
@@ -167,7 +169,9 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
     if cerrado {
         dia = total;
     }
+    let pares: Vec<Par> = regiones.iter().flat_map(|r| &r.gasto.municipalidades).filter_map(Par::de).collect();
     let hoy = Hoy {
+        pares: &pares,
         cerrado,
         fecha,
         contratos: fecha_contratos,
@@ -518,7 +522,7 @@ fn fila_municipalidad(m: &Municipalidad, depto: &str, hoy: &Hoy, enlace: &str, c
             Some(h) if h > 0 => format!("<br>{} por habitante del distrito", soles_exactos(m.total.presupuesto / h as f64)),
             _ => String::new(),
         },
-        esc(&titulo(&m.provincia)),
+        esc(&nombre_propio(&m.provincia)),
         match alcalde {
             Some(a) => format!("<br>{}: {}", if a.mujer { "Alcaldesa" } else { "Alcalde" }, esc(&nombre_propio(&a.nombre))),
             None => String::new(),
@@ -699,8 +703,8 @@ fn senales(o: &Obra, hoy: &Hoy) -> Vec<(&'static str, String, String)> {
 fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy, con_busqueda: bool) -> String {
     let senales = senales(o, hoy);
     let lugar = match (o.distrito.is_empty(), o.provincia.is_empty()) {
-        (false, false) => format!("{}, provincia de {}", titulo(&o.distrito), titulo(&o.provincia)),
-        (true, false) => format!("Provincia de {}", titulo(&o.provincia)),
+        (false, false) => format!("{}, provincia de {}", nombre_propio(&o.distrito), nombre_propio(&o.provincia)),
+        (true, false) => format!("Provincia de {}", nombre_propio(&o.provincia)),
         _ => String::new(),
     };
     let p = pct(o.pagado, o.costo);
@@ -1023,6 +1027,12 @@ fn pagina_provincia(p: &Provincia, r: &Region, hoy: &Hoy) -> String {
     if let Some(h) = habitantes(&format!("{}00", p.codigo)).filter(|h| *h > 0) {
         datos.push(format!("La provincia tiene {} habitantes: el presupuesto de sus municipalidades equivale a <b>{} por persona</b>.", miles(h), soles_exactos(p.total.presupuesto / h as f64)));
     }
+    let todas = provincias_de(r);
+    if todas.len() >= 3 {
+        let razon = |t: &Monto| if t.presupuesto > 0.0 { t.gastado / t.presupuesto } else { 0.0 };
+        let puesto = todas.iter().filter(|x| razon(&x.total) > razon(&p.total)).count() + 1;
+        datos.push(format!("Es la número {puesto} de las {} provincias de {region} por cuánto gastaron sus municipalidades de cada S/ 100.", todas.len()));
+    }
     let clave = crate::autoridades::clave;
     let paradas = hoy.paralizadas.de(r.depto.mef).iter().filter(|o| clave(&o.provincia) == clave(&p.nombre)).count();
     if paradas > 0 {
@@ -1122,10 +1132,10 @@ fn indice(orden: &[&Region]) -> String {
         let rutas = rutas_munis(&r.gasto.municipalidades);
         for m in &r.gasto.municipalidades {
             let Some(ruta) = rutas.get(m.ejecutora.as_str()) else { continue };
-            writeln!(muni, "m|{}|Provincia de {}, {n}|{s}/municipalidades/{ruta}/", limpio(&municipalidad(&m.nombre)), titulo(&m.provincia)).unwrap();
+            writeln!(muni, "m|{}|Provincia de {}, {n}|{s}/municipalidades/{ruta}/", limpio(&municipalidad(&m.nombre)), nombre_propio(&m.provincia)).unwrap();
         }
         for o in r.obras.lista.iter().take(MAX_OBRAS) {
-            let lugar = if o.distrito.is_empty() { n.to_string() } else { format!("{}, {n}", titulo(&o.distrito)) };
+            let lugar = if o.distrito.is_empty() { n.to_string() } else { format!("{}, {n}", nombre_propio(&o.distrito)) };
             writeln!(obra, "o|{}|{lugar}|{s}/obras/#q={}", limpio(&nombre_breve(&oracion(&o.nombre, &lugares), 110)), o.codigo).unwrap();
         }
         let mut vistas: Vec<&str> = Vec::new();
@@ -1751,6 +1761,8 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
     )
     .unwrap();
 
+    c.push_str(&bloque_comparada(m, r, hoy));
+
     // Quién gobierna.
     if !hoy.autoridades.fecha.is_empty() {
         c.push_str("<div class=\"carta\" id=\"alcalde\"><h2>¿Quién gobierna?</h2>");
@@ -1882,7 +1894,7 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         c.push_str(&bloque_penalidades(&suyas, "registró", hoy));
     }
 
-    let c = con_indice(c, &[("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos"), ("sancionados", "Inhabilitados"), ("penalidades", "Penalidades")]);
+    let c = con_indice(c, &[("comparada", "Frente a otras"), ("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos"), ("sancionados", "Inhabilitados"), ("penalidades", "Penalidades")]);
     armar(
         Pagina {
             titulo: &format!("{nombre}: presupuesto, alcalde y obras {ANIO}"),
@@ -2103,6 +2115,113 @@ fn resultados(r: &Region) -> String {
         r.depto.nombre,
         fuente(&[("INEI, índice temático de estadísticas", "https://www.inei.gob.pe/estadisticas/indice-tematico/"), ("INEI, cifras de pobreza 2025", "https://www.gob.pe/institucion/inei/informes-publicaciones/8087825-cifras-de-pobreza-2025"), F_GASTO, F_POBLACION])
     )
+}
+
+/// Una municipalidad vista para compararla con las demás del país.
+struct Par {
+    provincial: bool,
+    /// Parte del presupuesto que ya gastó, de 0 a 1.
+    razon: f64,
+    habitantes: u64,
+    por_persona: f64,
+}
+
+fn es_provincial(m: &Municipalidad) -> bool {
+    m.nombre.contains("PROVINCIAL") || m.nombre.contains("METROPOLITANA")
+}
+
+/// Habitantes a los que atiende: la provincial, toda su provincia; la distrital, su distrito.
+fn poblacion_de(m: &Municipalidad) -> Option<u64> {
+    let ubigeo = if es_provincial(m) { format!("{}00", m.ubigeo.get(..4)?) } else { m.ubigeo.clone() };
+    habitantes(&ubigeo).filter(|h| *h > 0)
+}
+
+impl Par {
+    fn de(m: &Municipalidad) -> Option<Par> {
+        let h = poblacion_de(m)?;
+        (m.total.presupuesto > 0.0).then(|| Par { provincial: es_provincial(m), razon: m.total.gastado / m.total.presupuesto, habitantes: h, por_persona: m.total.presupuesto / h as f64 })
+    }
+}
+
+/// Redondea a dos cifras: 1,974 -> 2,000; 243,679 -> 240,000.
+fn redondo(n: f64) -> u64 {
+    if n < 100.0 {
+        return n.round() as u64;
+    }
+    let paso = 10f64.powi(n.log10().floor() as i32 - 1);
+    ((n / paso).round() * paso) as u64
+}
+
+fn mediana(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+/// Cómo va la municipalidad frente a las de su provincia y a las de su tamaño en todo el país.
+fn bloque_comparada(m: &Municipalidad, r: &Region, hoy: &Hoy) -> String {
+    let razon = |x: &Municipalidad| if x.total.presupuesto > 0.0 { x.total.gastado / x.total.presupuesto } else { 0.0 };
+    let mia = razon(m);
+    let mut filas = String::new();
+    // En su provincia: todas las municipalidades de la provincia, de la que más gastó a la que menos.
+    let mut vecinas: Vec<&Municipalidad> = r.gasto.municipalidades.iter().filter(|x| x.provincia == m.provincia).collect();
+    if vecinas.len() >= 3 {
+        vecinas.sort_by(|a, b| razon(b).total_cmp(&razon(a)));
+        let puesto = vecinas.iter().position(|x| x.ejecutora == m.ejecutora).unwrap_or(0) + 1;
+        let rutas = rutas_munis(&r.gasto.municipalidades);
+        let enlace = |x: &Municipalidad| format!("<a href=\"../{}/\">{}</a> (S/ {})", rutas[x.ejecutora.as_str()], esc(&municipalidad(&x.nombre)), pct(x.total.gastado, x.total.presupuesto));
+        write!(
+            filas,
+            "<li><div class=\"t\"><b>En su provincia</b><span class=\"n\">{puesto} de {}</span></div><p class=\"sub\">Puesto entre las municipalidades de la provincia de {}; la 1 es la que más gastó de cada S/ 100. La que más: {}. La que menos: {}.</p></li>",
+            vecinas.len(),
+            esc(&nombre_propio(&m.provincia)),
+            enlace(vecinas[0]),
+            enlace(vecinas[vecinas.len() - 1])
+        )
+        .unwrap();
+    }
+    // Entre las de su tamaño: mismo tipo y entre la mitad y el doble de habitantes.
+    if let Some(yo) = Par::de(m) {
+        let (min, max) = (redondo(yo.habitantes as f64 / 2.0), redondo(yo.habitantes as f64 * 2.0));
+        let grupo: Vec<&Par> = hoy.pares.iter().filter(|p| p.provincial == yo.provincial && (min..=max).contains(&p.habitantes)).collect();
+        if grupo.len() >= 10 {
+            let puesto = grupo.iter().filter(|p| p.razon > mia).count() + 1;
+            let medio = mediana(grupo.iter().map(|p| p.razon).collect());
+            write!(
+                filas,
+                "<li><div class=\"t\"><b>Entre municipios parecidos</b><span class=\"n\">{puesto} de {}</span></div><p class=\"sub\">Puesto entre las {} municipalidades {} del Perú que atienden a entre {} y {} habitantes. La del medio gastó S/ {} de cada S/ 100; esta, S/ {}.</p></li>",
+                grupo.len(),
+                grupo.len(),
+                if yo.provincial { "provinciales" } else { "distritales" },
+                miles(min),
+                miles(max),
+                (medio * 100.0).round() as u32,
+                pct(m.total.gastado, m.total.presupuesto)
+            )
+            .unwrap();
+            let medio = mediana(grupo.iter().map(|p| p.por_persona).collect());
+            let veces = yo.por_persona / medio;
+            let nota = if veces >= 2.0 {
+                format!("esta tiene {} veces eso. Un presupuesto alto por persona puede venir del canon o de una obra grande", format!("{veces:.1}").trim_end_matches(".0"))
+            } else if veces >= 1.2 {
+                "esta tiene más".to_string()
+            } else if veces > 0.83 {
+                "esta tiene algo parecido".to_string()
+            } else {
+                "esta tiene menos".to_string()
+            };
+            write!(
+                filas,
+                "<li><div class=\"t\"><b>Presupuesto por persona</b><span class=\"n\">{}</span></div><p class=\"sub\">En ese mismo grupo, la del medio tiene {} por persona; {nota}.</p></li>",
+                soles_exactos(yo.por_persona),
+                soles_exactos(medio)
+            )
+            .unwrap();
+        }
+    }
+    if filas.is_empty() {
+        return String::new();
+    }
+    format!("<div class=\"carta\" id=\"comparada\"><h2>¿Cómo va frente a otras?</h2><ul>{filas}</ul>{}</div>", fuente(&[F_GASTO, F_POBLACION]))
 }
 
 /// Pone en `<!--idx-->` una fila de accesos a las secciones que la página sí tiene.
