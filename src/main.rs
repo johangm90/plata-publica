@@ -6,6 +6,7 @@ mod fetch;
 mod gasto;
 mod obras;
 mod paralizadas;
+mod penalidades;
 mod sancionados;
 mod sitio;
 mod texto;
@@ -30,7 +31,7 @@ fn main() -> Result<()> {
             let fecha = fs::read_to_string(crudo.join("fecha.txt")).context("no hay datos; primero ejecuta: plata bajar")?;
             let mut pais = gasto::leer(&crudo.join("gasto.zip"))?;
             let mut obras = obras::leer(&crudo.join("inversiones.csv"))?;
-            let mut contratos = contratos::leer(&crudo.join("contratos"), fetch::ANIO)?;
+            let (mut contratos, directorio) = contratos::leer(&crudo.join("contratos"), fetch::ANIO)?;
             println!("{} contratos firmados en {}", texto::miles(contratos.values().map(|c| c.lista.len() as u64).sum()), fetch::ANIO);
             println!("{} filas de gasto leídas en {} s", texto::miles(pais.filas), inicio.elapsed().as_secs());
             let consorcios = consorcios::leer(&crudo.join("consorcios"))?;
@@ -40,15 +41,29 @@ fn main() -> Result<()> {
             let paralizadas = paralizadas::leer(crudo)?;
             println!("{} obras paralizadas según la Contraloría ({})", texto::miles(paralizadas.total() as u64), paralizadas.corte);
             let sancionados = sancionados::leer(crudo)?;
+            // Las penalidades no dicen de qué región son: se ubican por la sede de la entidad que las aplicó.
+            let mut penalidades: std::collections::HashMap<String, Vec<penalidades::Penalidad>> = std::collections::HashMap::new();
+            let (mut ubicadas, mut sin_sede) = (0, 0);
+            for (entidad, lista) in penalidades::leer(crudo, fetch::ANIO)? {
+                match directorio.sedes.get(&entidad) {
+                    Some(depto) => {
+                        ubicadas += lista.len();
+                        penalidades.entry(depto.clone()).or_default().extend(lista);
+                    }
+                    None => sin_sede += lista.len(),
+                }
+            }
+            println!("{} penalidades a contratistas en {} ({} sin entidad reconocida)", texto::miles(ubicadas as u64), fetch::ANIO, sin_sede);
             let mut regiones = Vec::new();
             for d in &deptos::DEPTOS {
                 let gasto = pais.deptos.remove(d.codigo).with_context(|| format!("no hay gasto para {}", d.nombre))?;
                 let obras = obras.remove(d.mef).unwrap_or_default();
                 let contratos = contratos.remove(d.mef).unwrap_or_default();
-                regiones.push(sitio::Region { depto: d, gasto, obras, contratos });
+                let penalidades = penalidades.remove(d.mef).unwrap_or_default();
+                regiones.push(sitio::Region { depto: d, gasto, obras, contratos, penalidades });
             }
             let fecha_contratos = fs::read_to_string(crudo.join("contratos/fecha.txt")).unwrap_or_else(|_| fecha.clone());
-            sitio::generar(&pais.total, &regiones, &consorcios, &autoridades, &paralizadas, &sancionados, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
+            sitio::generar(&pais.total, &regiones, &consorcios, &autoridades, &paralizadas, &sancionados, &directorio.proveedores, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
         }
         _ => {
             println!("{AYUDA}");

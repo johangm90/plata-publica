@@ -35,6 +35,15 @@ pub struct Contratos {
     pub otras_monedas: usize,
 }
 
+/// Lo que los contratos dicen de entidades y proveedores, para cruzar otros archivos del OECE.
+#[derive(Default)]
+pub struct Directorio {
+    /// Nombre de la entidad (clave sin tildes ni signos) -> departamento de su sede.
+    pub sedes: HashMap<String, String>,
+    /// RUC -> nombre del proveedor.
+    pub proveedores: HashMap<String, String>,
+}
+
 /// Lee una tabla CSV de dentro del zip y entrega, fila por fila, las columnas pedidas.
 fn tabla<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, nombre: &str, columnas: &[&str], mut cada: impl FnMut(&[&str])) -> Result<()> {
     let entrada = zip.by_name(nombre).with_context(|| format!("falta {nombre} en el zip"))?;
@@ -54,9 +63,10 @@ fn tabla<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, nombre: &str, columnas: &
 
 /// Lee todos los zips de `dir` y devuelve los contratos en soles firmados en `anio`,
 /// por el departamento (en mayúsculas) donde tiene su sede la entidad compradora.
-pub fn leer(dir: &Path, anio: u16) -> Result<HashMap<String, Contratos>> {
+pub fn leer(dir: &Path, anio: u16) -> Result<(HashMap<String, Contratos>, Directorio)> {
     let mut salida: HashMap<String, Contratos> = HashMap::new();
-    let Ok(entradas) = std::fs::read_dir(dir) else { return Ok(salida) };
+    let mut directorio = Directorio::default();
+    let Ok(entradas) = std::fs::read_dir(dir) else { return Ok((salida, directorio)) };
     let prefijo = format!("{anio}-");
     let p = "Entrega compilada:";
 
@@ -101,6 +111,12 @@ pub fn leer(dir: &Path, anio: u16) -> Result<HashMap<String, Contratos>> {
             },
         )?;
 
+        for (id, nombre, _, _) in procesos.values() {
+            if let Some(depto) = sedes.get(id) {
+                directorio.sedes.insert(crate::autoridades::clave(nombre), depto.clone());
+            }
+        }
+
         // Adjudicación -> proveedor ganador.
         let mut ganadores: HashMap<String, (String, String)> = HashMap::new();
         tabla(
@@ -113,6 +129,9 @@ pub fn leer(dir: &Path, anio: u16) -> Result<HashMap<String, Contratos>> {
             ],
             |f| {
                 ganadores.insert(f[0].to_string(), (f[1].to_string(), f[2].to_string()));
+                if let Some(ruc) = f[1].strip_prefix("PE-RUC-") {
+                    directorio.proveedores.insert(ruc.to_string(), f[2].to_string());
+                }
             },
         )?;
 
@@ -157,5 +176,5 @@ pub fn leer(dir: &Path, anio: u16) -> Result<HashMap<String, Contratos>> {
     for grupo in salida.values_mut() {
         grupo.lista.sort_by(|a, b| b.monto.total_cmp(&a.monto));
     }
-    Ok(salida)
+    Ok((salida, directorio))
 }

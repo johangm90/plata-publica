@@ -91,6 +91,9 @@ pub fn bajar(dir: &Path) -> Result<()> {
     if let Err(e) = archivo(crate::sancionados::ARCHIVO, &dir.join("sancionados.csv")) {
         println!("  aviso: no pude actualizar los proveedores sancionados ({e:#})");
     }
+    if let Err(e) = archivo(crate::penalidades::ARCHIVO, &dir.join("penalidades.csv")) {
+        println!("  aviso: no pude actualizar las penalidades ({e:#})");
+    }
     Ok(())
 }
 

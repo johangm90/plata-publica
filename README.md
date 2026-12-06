@@ -69,6 +69,9 @@ llevar su enlace.
   con inhabilitación por el Tribunal de Contrataciones
   (`reportes/sancionados/sancionados.csv`). Se cruza por RUC con los contratos
   del año, incluidos los integrantes de consorcios.
+- **Penalidades a contratistas**: OECE (CONOSCE), `reportes/penalidades/penalidades.csv`.
+  No trae región: cada penalidad se ubica por la sede de la entidad que la
+  aplicó, buscando su nombre entre los compradores de los contratos.
 - **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
   que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
   que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se
