@@ -53,6 +53,13 @@ llevar su enlace.
   Excel por año con los integrantes de cada consorcio adjudicado. El código
   del consorcio coincide con el identificador del proveedor en los contratos.
 
+- **Autoridades**: JNE, «Autoridades vigentes a nivel nacional»
+  (https://www.datosabiertos.gob.pe/dataset/autoridades-vigentes-nivel-nacional-jurado-nacional-de-elecciones).
+  `plata bajar` busca cada noche el archivo más reciente en esa página. Como el
+  JNE usa los códigos del RENIEC y el MEF los del INEI, las municipalidades se
+  cruzan por nombre. Solo se muestra a quien el archivo da como vigente en la
+  fecha de los datos: cuando el JNE publique a las autoridades del periodo
+  siguiente, aparecen solas.
 - **Resultados**: series por departamento del «Índice temático» del INEI
   (anemia, desnutrición crónica, agua, luz, internet y analfabetismo).
   `scripts/indicadores.py` las convierte en `static/indicadores.txt`; el INEI

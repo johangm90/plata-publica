@@ -1,5 +1,6 @@
 //! Descarga los archivos nacionales: gasto e inversiones del MEF (~900 MB)
-//! y los contratos mensuales del OECE.
+//! los contratos mensuales del OECE
+//! y las autoridades vigentes del JNE.
 
 use anyhow::{Context, Result};
 use std::{fs, io, path::Path, time::Duration};
@@ -62,15 +63,40 @@ pub fn bajar(dir: &Path) -> Result<()> {
         let url = format!("https://conosce.osce.gob.pe/buscador/assets/67ae6c4a/reportes/consorcios/{a}/CONSORCIO{a}_0.xlsx");
         archivo(&url, &consorcios.join(format!("{a}.xlsx")))?;
     }
+
+    // Autoridades vigentes (JNE). El archivo cambia de nombre con cada actualización:
+    // se busca el más reciente en la página del conjunto de datos. Si falla, el
+    // sitio se genera con la copia anterior o sin autoridades.
+    if let Err(e) = autoridades(dir) {
+        println!("  aviso: no pude actualizar las autoridades ({e:#})");
+    }
     Ok(())
 }
 
+fn autoridades(dir: &Path) -> Result<()> {
+    let pagina = agente().get(crate::autoridades::PAGINA).call().context("al pedir la página del JNE")?.into_string()?;
+    // Enlaces como ".../autoridades_vigentes_20260730.xls": vale el de fecha mayor.
+    const MARCA: &str = "autoridades_vigentes_";
+    let mut mejor: Option<(String, String)> = None;
+    for (i, _) in pagina.match_indices(MARCA) {
+        let dia: String = pagina[i + MARCA.len()..].chars().take(8).collect();
+        let (Some(ini), Some(largo)) = (pagina[..i].rfind("https://"), pagina[i..].find(".xls")) else { continue };
+        if dia.len() == 8 && dia.chars().all(|c| c.is_ascii_digit()) && mejor.as_ref().is_none_or(|(d, _)| *d < dia) {
+            mejor = Some((dia, pagina[ini..i + largo + 4].to_string()));
+        }
+    }
+    let (dia, url) = mejor.context("no encontré el archivo de autoridades vigentes en la página del JNE")?;
+    archivo(&url, &dir.join("autoridades.xls"))?;
+    fs::write(dir.join("autoridades-fecha.txt"), format!("{}-{}-{}", &dia[..4], &dia[4..6], &dia[6..]))?;
+    Ok(())
+}
+
+fn agente() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(30)).timeout_read(Duration::from_secs(120)).user_agent(AGENTE).build()
+}
+
 fn archivo(url: &str, destino: &Path) -> Result<()> {
-    let agente = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(30))
-        .timeout_read(Duration::from_secs(120))
-        .user_agent(AGENTE)
-        .build();
+    let agente = agente();
     let nombre = destino.file_name().unwrap().to_string_lossy().to_string();
     let resp = agente.get(url).call().with_context(|| format!("al pedir {nombre}"))?;
     let tmp = destino.with_extension("parcial");

@@ -1,6 +1,7 @@
 //! Genera el sitio estático: HTML ya resuelto, con el CSS dentro de cada
 //! página para que cargue en una sola petición.
 
+use crate::autoridades::{Autoridad, Autoridades};
 use crate::consorcios::Consorcios;
 use crate::contratos::{Contrato, Contratos};
 use crate::deptos::Depto;
@@ -46,6 +47,7 @@ const F_CONSORCIOS: (&str, &str) = (
     "OECE, Proveedores y Consorcios",
     "https://bi.seace.gob.pe/pentaho/api/repos/%3Apublic%3Aportal%3Adatosabiertos.html/content?userid=public&amp;password=key",
 );
+const F_JNE: (&str, &str) = ("JNE, Autoridades vigentes (datos abiertos)", crate::autoridades::PAGINA);
 const F_CONSULTA: (&str, &str) = ("Consulta Amigable del MEF", "https://apps5.mineco.gob.pe/transparencia/Navegador/default.aspx");
 
 /// Línea "Fuente oficial: …" con enlaces, al pie de cada bloque.
@@ -121,13 +123,14 @@ struct Hoy<'a> {
     fecha: &'a str,
     /// Día en que se bajaron los contratos del OECE (puede ser anterior).
     contratos: &'a str,
+    autoridades: &'a Autoridades,
     mes: usize,
     /// Porcentaje del año que ya transcurrió.
     anio_pct: u32,
     dias_restantes: i64,
 }
 
-pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
+pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
@@ -141,6 +144,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, fecha
     let hoy = Hoy {
         fecha,
         contratos: fecha_contratos,
+        autoridades,
         mes: partes(fecha).map(|p| p.1).unwrap_or(12),
         anio_pct: (100 * dia / total) as u32,
         dias_restantes: total - dia,
@@ -333,17 +337,24 @@ fn fila(nombre: &str, m: &Monto, extra: &str, busqueda: Option<&str>) -> String 
     )
 }
 
-fn fila_municipalidad(m: &Municipalidad, hoy: &Hoy, con_busqueda: bool) -> String {
+/// El alcalde de una municipalidad, si el archivo del JNE lo trae y sigue en el cargo.
+fn alcalde_de<'a>(m: &Municipalidad, depto: &str, hoy: &Hoy<'a>) -> Option<&'a Autoridad> {
+    let provincial = m.nombre.contains("PROVINCIAL") || m.nombre.contains("METROPOLITANA");
+    hoy.autoridades.alcalde(depto, &m.provincia, if provincial { "" } else { &m.distrito }).filter(|a| a.vigente(hoy.fecha))
+}
+
+fn fila_municipalidad(m: &Municipalidad, depto: &str, hoy: &Hoy, con_busqueda: bool) -> String {
     let nombre = municipalidad(&m.nombre);
     let p = pct(m.total.gastado, m.total.presupuesto);
+    let alcalde = alcalde_de(m, depto, hoy);
     let attr = if con_busqueda {
-        format!(" data-q=\"{}\"", esc(&sin_tildes(&format!("{nombre} {}", m.provincia))))
+        format!(" data-q=\"{}\"", esc(&sin_tildes(&format!("{nombre} {} {}", m.provincia, alcalde.map(|a| a.nombre.as_str()).unwrap_or("")))))
     } else {
         String::new()
     };
     format!(
         "<li{attr}><div class=\"t\"><b>{}</b><span class=\"n\">{p}%</span></div>{}\
-<div class=\"t\"><p class=\"sub\">Gastó {} de {}{}<br>Provincia de {}</p>{}</div></li>",
+<div class=\"t\"><p class=\"sub\">Gastó {} de {}{}<br>Provincia de {}{}</p>{}</div></li>",
         esc(&nombre),
         barra(p),
         soles(m.total.gastado),
@@ -353,8 +364,60 @@ fn fila_municipalidad(m: &Municipalidad, hoy: &Hoy, con_busqueda: bool) -> Strin
             _ => String::new(),
         },
         esc(&titulo(&m.provincia)),
+        match alcalde {
+            Some(a) => format!("<br>{}: {}", if a.mujer { "Alcaldesa" } else { "Alcalde" }, esc(&nombre_propio(&a.nombre))),
+            None => String::new(),
+        },
         chip(p, hoy),
     )
+}
+
+/// Una fila de «¿Quién gobierna?»: cargo, nombre, agrupación y desde cuándo.
+fn fila_autoridad(cargo: &str, a: &Autoridad, inicio_periodo: &str) -> String {
+    let mut nota = format!("Llegó con {}.", esc(&titulo(&a.partido)));
+    // Quien asumió después del inicio del periodo reemplaza a la autoridad elegida.
+    if a.desde.as_str() > inicio_periodo {
+        write!(nota, " En el cargo desde el {}, en reemplazo de la autoridad anterior.", fecha_larga(&a.desde)).unwrap();
+    }
+    format!("<li><p class=\"sub\">{}{cargo}</p><div class=\"t\"><b>{}</b></div><p class=\"sub\">{nota}</p></li>", icono("user-round"), esc(&nombre_propio(&a.nombre)))
+}
+
+/// Gobernador, vicegobernador y, en Lima, el alcalde metropolitano.
+fn gobierno(r: &Region, hoy: &Hoy) -> String {
+    let aut = hoy.autoridades;
+    let depto = r.depto.mef;
+    let vigente = |a: &&Autoridad| a.vigente(hoy.fecha);
+    let (gob, vice) = (aut.gobernador(depto).filter(vigente), aut.vicegobernador(depto).filter(vigente));
+    let metropolitano = if es_lima(r) { aut.alcalde(depto, "LIMA", "").filter(vigente) } else { None };
+    if aut.fecha.is_empty() {
+        return String::new();
+    }
+    let mut h = String::from("<div class=\"carta\" id=\"gobierno\"><h2>¿Quién gobierna?</h2>");
+    let Some(g) = gob else {
+        // El archivo todavía trae a las autoridades del periodo anterior.
+        write!(h, "<p class=\"sub\">El JNE todavía no publica en sus datos abiertos quién ocupa hoy el gobierno regional. Aparecerá aquí cuando lo haga.</p>{}</div>", fuente(&[F_JNE])).unwrap();
+        return h;
+    };
+    // El periodo empieza el 1 de enero del año siguiente a la elección; quien figura desde antes o desde ese día fue elegido.
+    let inicio = [gob, vice, metropolitano].iter().flatten().map(|a| a.desde.as_str()).min().unwrap_or("").to_string();
+    h.push_str("<ul>");
+    h.push_str(&fila_autoridad(if es_lima(r) { if g.mujer { "Gobernadora regional (Lima Provincias)" } else { "Gobernador regional (Lima Provincias)" } } else if g.mujer { "Gobernadora regional" } else { "Gobernador regional" }, g, &inicio));
+    if let Some(a) = metropolitano {
+        h.push_str(&fila_autoridad(if a.mujer { "Alcaldesa de Lima Metropolitana" } else { "Alcalde de Lima Metropolitana" }, a, &inicio));
+    }
+    if let Some(v) = vice {
+        h.push_str(&fila_autoridad(if v.mujer { "Vicegobernadora regional" } else { "Vicegobernador regional" }, v, &inicio));
+    }
+    h.push_str("</ul>");
+    if let Some((anio, _, _)) = partes(&g.hasta) {
+        write!(h, "<p class=\"sub\">Su periodo termina el {}.", fecha_larga(&g.hasta)).unwrap();
+        if anio == ANIO as i64 {
+            h.push_str(" Las autoridades elegidas para el periodo siguiente aparecerán aquí cuando el JNE las publique.");
+        }
+        h.push_str("</p>");
+    }
+    write!(h, "<p class=\"sub\">Los alcaldes están en la <a href=\"municipalidades/\">lista de municipalidades</a>. Archivo del JNE del {}.</p>{}</div>", fecha_larga(&aut.fecha), fuente(&[F_JNE])).unwrap();
+    h
 }
 
 fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Vec<&Contrato>>, con_busqueda: bool) -> String {
@@ -643,6 +706,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
 <a href=\"obras/\">Mira las obras<span>Cuánto cuestan y cuánto han avanzado</span></a></div>",
     );
 
+    c.push_str(&gobierno(r, hoy));
     c.push_str("<div class=\"carta\" id=\"quien\"><h2>¿Quién maneja la plata?</h2><ul>");
     // Nivel regional: un pliego por fila si pesa al menos 1% (en Lima son dos; en otras
     // regiones a veces un gobierno regional vecino ejecuta una obra compartida).
@@ -712,7 +776,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
     if lentas.len() > 3 {
         write!(c, "<div class=\"carta\" id=\"municipios\"><h2>Las municipalidades que menos han gastado</h2><p class=\"sub\">Entre las {} que tienen más de {}.</p><ul>", lentas.len(), soles(PISO_COMPARACION)).unwrap();
         for m in lentas.iter().take(4) {
-            c.push_str(&fila_municipalidad(m, hoy, false));
+            c.push_str(&fila_municipalidad(m, r.depto.mef, hoy, false));
         }
         write!(c, "</ul><a class=\"boton\" href=\"municipalidades/\">Ver las {} municipalidades</a>{}</div>", munis.len(), fuente(&[F_GASTO, F_POBLACION])).unwrap();
     }
@@ -749,7 +813,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         write!(c, "</ul><a class=\"boton\" href=\"contratos/\">Ver los contratos de {nombre}</a>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
 
-    let c = con_indice(c, &[("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
+    let c = con_indice(c, &[("gobierno", "Quién gobierna"), ("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
     armar(
         Pagina {
             titulo: &format!("{nombre}: cuánto tiene y cuánto ha gastado en {ANIO}"),
@@ -790,9 +854,12 @@ fn pagina_municipalidades(r: &Region, hoy: &Hoy) -> String {
     }
     c.push_str("<div class=\"carta\"><ul>");
     for m in munis {
-        c.push_str(&fila_municipalidad(m, hoy, true));
+        c.push_str(&fila_municipalidad(m, r.depto.mef, hoy, true));
     }
-    write!(c, "</ul>{}</div>", fuente(&[F_GASTO, F_POBLACION])).unwrap();
+    if !hoy.autoridades.fecha.is_empty() {
+        write!(c, "</ul><p class=\"sub\">Alcaldes según el archivo del JNE del {}. Donde no aparece el alcalde, ese archivo no trae a quien ocupa hoy el cargo.</p><ul hidden>", fecha_larga(&hoy.autoridades.fecha)).unwrap();
+    }
+    write!(c, "</ul>{}</div>", fuente(&[F_GASTO, F_POBLACION, F_JNE])).unwrap();
     armar(
         Pagina {
             titulo: &format!("Municipalidades de {nombre}: presupuesto y gasto {ANIO}"),

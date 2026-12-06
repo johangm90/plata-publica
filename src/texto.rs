@@ -95,13 +95,24 @@ fn mayuscula_inicial(s: &str) -> String {
 
 /// "CERRO COLORADO" -> "Cerro Colorado"; "MARIANO NICOLAS VALCARCEL" -> "Mariano Nicolas Valcarcel".
 pub fn titulo(s: &str) -> String {
+    titulo_con(s, true)
+}
+
+/// Como `titulo`, para nombres de personas y lugares: ahí «ANA» es un nombre, no una sigla.
+pub fn nombre_propio(s: &str) -> String {
+    titulo_con(s, false)
+}
+
+fn titulo_con(s: &str, siglas: bool) -> String {
     const MENORES: [&str; 9] = ["de", "del", "la", "las", "el", "los", "y", "en", "a"];
+    // Algunos nombres del MEF traen la «Ñ» como «¥».
+    let s = s.replace('¥', "Ñ");
     s.split_whitespace()
         .enumerate()
         .map(|(i, p)| {
             let l = p.to_lowercase();
             let l = acentuar(&l);
-            if es_sigla(p) {
+            if siglas && es_sigla(p) {
                 p.to_string()
             } else if i > 0 && MENORES.contains(&l.as_str()) {
                 l
@@ -187,9 +198,9 @@ pub fn palabras_de_lugar<'a>(nombres: impl Iterator<Item = &'a str>) -> HashSet<
 pub fn municipalidad(nombre: &str) -> String {
     let n = nombre.trim();
     if let Some(r) = n.strip_prefix("MUNICIPALIDAD DISTRITAL DE ") {
-        titulo(r)
+        nombre_propio(r)
     } else if let Some(r) = n.strip_prefix("MUNICIPALIDAD PROVINCIAL DE ") {
-        format!("{} (provincial)", titulo(r))
+        format!("{} (provincial)", nombre_propio(r))
     } else {
         titulo(n)
     }
@@ -344,8 +355,13 @@ pub fn dia_del_anio(fecha: &str) -> Option<(i64, i64)> {
 /// Fecha de hoy en Lima (UTC−5), sin dependencias.
 pub fn hoy_en_lima() -> String {
     let seg = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) - 5 * 3600;
+    fecha_de_dias(seg.div_euclid(86_400))
+}
+
+/// Días desde el 1 de enero de 1970 -> "2026-12-05".
+pub fn fecha_de_dias(dias: i64) -> String {
     // Algoritmo de fecha civil de Howard Hinnant.
-    let z = seg.div_euclid(86_400) + 719_468;
+    let z = dias + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
@@ -408,6 +424,8 @@ mod pruebas {
     #[test]
     fn fechas() {
         assert_eq!(fecha_larga("2026-12-05"), "5 de diciembre de 2026");
+        assert_eq!(fecha_de_dias(44_927 - 25_569), "2023-01-01");
+        assert_eq!(fecha_de_dias(46_387 - 25_569), "2026-12-31");
         assert_eq!(dia_del_anio("2026-12-05"), Some((339, 365)));
         assert_eq!(mes_y_anio("2036-12-30 00:00:00").as_deref(), Some("diciembre de 2036"));
     }

@@ -28,6 +28,8 @@ pub struct Municipalidad {
     pub ubigeo: String,
     pub nombre: String,
     pub provincia: String,
+    /// Nombre del distrito donde está (para cruzarla con otras fuentes).
+    pub distrito: String,
     pub total: Monto,
 }
 
@@ -114,6 +116,7 @@ pub fn leer(zip: &Path) -> Result<Pais> {
     let (c_tipo, c_funcion) = (col("TIPO_ACT_PROY_NOMBRE")?, col("FUNCION_NOMBRE")?);
     let (c_generica, c_rubro, c_pliego) = (col("GENERICA_NOMBRE")?, col("RUBRO_NOMBRE")?, col("PLIEGO_NOMBRE")?);
     let (c_prov_cod, c_dist_cod) = (col("PROVINCIA_EJECUTORA")?, col("DISTRITO_EJECUTORA")?);
+    let c_dist = col("DISTRITO_EJECUTORA_NOMBRE")?;
     let (c_pim, c_dev) = (col("MONTO_PIM")?, col("MONTO_DEVENGADO")?);
 
     let mut pais = Acumulador::default();
@@ -158,6 +161,7 @@ pub fn leer(zip: &Path) -> Result<Pais> {
                                     ubigeo: format!("{depto}{}{}", txt(c_prov_cod), txt(c_dist_cod)),
                                     nombre: txt(c_ejec_nom).to_string(),
                                     provincia: txt(c_prov).to_string(),
+                                    distrito: txt(c_dist).to_string(),
                                     ..Default::default()
                                 },
                             );
