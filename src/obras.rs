@@ -20,6 +20,14 @@ pub struct Obra {
     pub avance_fisico: Option<f64>,
     pub inicio: String,
     pub fin: String,
+    /// Costo con el que se aprobó (declaró viable) la inversión.
+    pub costo_inicial: f64,
+    /// Parte del costo que viene de laudos arbitrales.
+    pub laudos: f64,
+    /// Fecha prevista para terminar la obra física ("2026-11-11 00:00:00").
+    pub fin_fisico: String,
+    /// Personas que el proyecto dice beneficiar.
+    pub beneficiarios: u64,
 }
 
 #[derive(Default)]
@@ -43,6 +51,7 @@ pub fn leer(ruta: &Path) -> Result<HashMap<String, Obras>> {
         (col("COSTO_ACTUALIZADO")?, col("DEVEN_ACUMUL_ANIO_ANT")?, col("DEV_ANIO_ACTUAL")?, col("PIM_ANIO_ACTUAL")?);
     let (c_tiene, c_fisico) = (col("TIENE_AVAN_FISICO")?, col("AVANCE_FISICO")?);
     let (c_ini, c_fin) = (col("FEC_INI_EJECUCION")?, col("FEC_FIN_EJECUCION")?);
+    let (c_viable, c_laudo, c_fin_fis, c_benef) = (col("MONTO_VIABLE")?, col("MONTO_LAUDO")?, col("FEC_FIN_EJEC_FISICA")?, col("NUM_HABITANTES_BENEF")?);
 
     let mut deptos: HashMap<String, Obras> = HashMap::new();
     for fila in lector.records() {
@@ -72,6 +81,10 @@ pub fn leer(ruta: &Path) -> Result<HashMap<String, Obras>> {
             avance_fisico: (txt(c_tiene) == "SI").then(|| num(c_fisico).clamp(0.0, 100.0)),
             inicio: txt(c_ini).to_string(),
             fin: txt(c_fin).to_string(),
+            costo_inicial: num(c_viable),
+            laudos: num(c_laudo),
+            fin_fisico: txt(c_fin_fis).to_string(),
+            beneficiarios: num(c_benef).max(0.0) as u64,
         });
     }
     for d in deptos.values_mut() {
