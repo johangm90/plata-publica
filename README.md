@@ -57,6 +57,9 @@ llevar su enlace.
   (anemia, desnutrición crónica, agua, luz, internet y analfabetismo).
   `scripts/indicadores.py` las convierte en `static/indicadores.txt`; el INEI
   las actualiza una vez al año, así que el archivo se regenera a mano.
+  La pobreza por departamento sale del cuadro III.1 del informe técnico anual
+  «Perú: Evolución de la Pobreza Monetaria» (PDF, se lee con `pdftotext`); cada
+  mayo hay que poner en el script la dirección del informe nuevo.
 
 ## Verificación contra la Consulta Amigable
 

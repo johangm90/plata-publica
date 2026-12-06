@@ -131,6 +131,8 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, fecha
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
+    fs::write(dist.join("icono-180.png"), include_bytes!("../static/icono-180.png"))?;
+    fs::write(dist.join("icono-512.png"), include_bytes!("../static/icono-512.png"))?;
     fs::write(dist.join("manifest.webmanifest"), include_str!("../static/manifest.webmanifest"))?;
     fs::write(dist.join("letra.woff2"), include_bytes!("../static/letra.woff2"))?;
     fs::write(dist.join("_headers"), include_str!("../static/_headers"))?;
@@ -211,6 +213,7 @@ fn armar(p: Pagina, hoy: &Hoy) -> String {
 <meta name=\"theme-color\" content=\"#0a7d55\">\
 <link rel=\"manifest\" href=\"{raiz}manifest.webmanifest\">\
 <link rel=\"icon\" href=\"{raiz}icono.svg\" type=\"image/svg+xml\">\
+<link rel=\"apple-touch-icon\" href=\"{raiz}icono-180.png\">\
 <link rel=\"preload\" href=\"{raiz}letra.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\
 <style>@font-face{{font-family:B;src:url({raiz}letra.woff2) format(\"woff2\");font-weight:700;font-display:swap}}",
         esc(p.titulo),
@@ -481,14 +484,14 @@ fn mapa(orden: &[&Region]) -> String {
     }
     write!(h, "</div><div class=\"esc-t\"><span id=\"e0\">Gastó menos ({min}%)</span><span id=\"e1\">Gastó más ({max}%)</span></div>\
 <div id=\"mn\" hidden><details><summary>Ver la lista, de mejor a peor</summary><ol id=\"ml\"></ol></details>\
-<p class=\"fuente\">Fuente: <a id=\"mu\" href=\"https://www.inei.gob.pe/estadisticas/indice-tematico/\">INEI, cuadro oficial (Excel)</a>. Toca una región para ver todos sus resultados.</p></div>").unwrap();
+<p class=\"fuente\">Fuente: <a id=\"mu\" href=\"https://www.inei.gob.pe/estadisticas/indice-tematico/\">INEI, cuadro oficial</a>. Toca una región para ver todos sus resultados.</p></div>").unwrap();
     h
 }
 
 /// Botones para cambiar lo que pinta el mapa, y los datos de cada opción para el guion.
 fn datos_mapa(orden: &[&Region]) -> (String, String) {
-    const CORTOS: [(&str, &str); 6] =
-        [("anemia", "Anemia"), ("desnutricion", "Desnutrición"), ("agua", "Agua"), ("luz", "Luz"), ("internet", "Internet"), ("analfabetismo", "Leer y escribir")];
+    const CORTOS: [(&str, &str); 7] =
+        [("pobreza", "Pobreza"), ("anemia", "Anemia"), ("desnutricion", "Desnutrición"), ("agua", "Agua"), ("luz", "Luz"), ("internet", "Internet"), ("analfabetismo", "Leer y escribir")];
     let mut botones = String::from("<div class=\"ops\" id=\"mo\" role=\"group\" aria-label=\"Qué mostrar en el mapa\" hidden><button aria-pressed=\"true\" data-k=\"gasto\">Gasto</button>");
     let gasto: Vec<String> = orden.iter().map(|r| format!("\"{}\":{}", r.depto.codigo, r.pct())).collect();
     let mut datos = format!(
@@ -538,7 +541,7 @@ fn datos_mapa(orden: &[&Region]) -> (String, String) {
 
 fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
     let p = pct(pais.total.gastado, pais.total.presupuesto);
-    let mut c = String::from("<h1>¿Cómo va el gasto público en tu región?</h1><p>Elige tu región o tócala en el mapa.</p><div class=\"busca\"><label for=\"r\">Tu región</label><select id=\"r\"><option value=\"\">Elige una región</option>");
+    let mut c = String::from("<h1>¿Cómo se gasta la plata de tu región?</h1><p>Cuánto tiene, en qué se va y qué resultados se ven. Elige tu región o tócala en el mapa.</p><div class=\"busca\"><label for=\"r\">Tu región</label><select id=\"r\"><option value=\"\">Elige una región</option>");
     let mut alfabetico: Vec<&&Region> = orden.iter().collect();
     alfabetico.sort_by_key(|r| r.depto.slug);
     for r in alfabetico {
@@ -577,8 +580,8 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
     c.push_str("</ol></div>");
     armar(
         Pagina {
-            titulo: &format!("{NOMBRE}: cómo va el gasto público en tu región"),
-            descripcion: "El presupuesto público del Perú en simple: cuánto tiene cada región, cuánto ha gastado y cómo van sus obras.",
+            titulo: &format!("{NOMBRE}: cómo se gasta la plata de tu región"),
+            descripcion: "El presupuesto público del Perú en simple: cuánto tiene cada región, cuánto ha gastado, cómo van sus obras y qué resultados se ven.",
             raiz: "./",
             tabs: None,
             cuerpo: &c,
@@ -850,8 +853,9 @@ fn punto(p: &str) -> Option<(u32, f64, bool)> {
 }
 
 /// El dato de unos cinco años antes del último (el más cercano que exista, mínimo tres años atrás).
+/// Se salta 2020: el año de la cuarentena no sirve como punto de comparación.
 fn antes(serie: &str, anio: u32) -> Option<(u32, f64, bool)> {
-    let puntos: Vec<_> = serie.split(',').filter_map(punto).filter(|p| p.0 + 3 <= anio).collect();
+    let puntos: Vec<_> = serie.split(',').filter_map(punto).filter(|p| p.0 + 3 <= anio && p.0 != 2020).collect();
     puntos.into_iter().min_by_key(|p| (p.0 as i64 - (anio as i64 - 5)).abs())
 }
 
@@ -925,7 +929,7 @@ fn resultados(r: &Region) -> String {
             )
             .unwrap();
         }
-        write!(filas, "<li><div class=\"t\"><b>{}{}</b></div>{cuerpo}<p class=\"sub\"><a href=\"{cuadro}\">Cuadro oficial del INEI (Excel)</a></p></li>", icono(ic), esc(titulo_ind)).unwrap();
+        write!(filas, "<li><div class=\"t\"><b>{}{}</b></div>{cuerpo}<p class=\"sub\"><a href=\"{cuadro}\">{}</a></p></li>", icono(ic), esc(titulo_ind), if cuadro.ends_with(".pdf") { "Informe oficial del INEI (PDF, cuadro III.1)" } else { "Cuadro oficial del INEI (Excel)" }).unwrap();
     }
     if filas.is_empty() {
         return String::new();
@@ -934,7 +938,7 @@ fn resultados(r: &Region) -> String {
         "<div class=\"carta\" id=\"resultados\"><h2>¿Y qué resultados se ven?</h2>\
 <p class=\"sub\">Lo que el INEI mide en la gente de {}. Los datos salen de encuestas y llegan con uno o dos años de retraso; la plata de este año no explica el resultado de ayer, pero ayuda a hacer preguntas.</p><ul>{filas}</ul>{}</div>",
         r.depto.nombre,
-        fuente(&[("INEI, índice temático de estadísticas", "https://www.inei.gob.pe/estadisticas/indice-tematico/"), F_GASTO, F_POBLACION])
+        fuente(&[("INEI, índice temático de estadísticas", "https://www.inei.gob.pe/estadisticas/indice-tematico/"), ("INEI, cifras de pobreza 2025", "https://www.gob.pe/institucion/inei/informes-publicaciones/8087825-cifras-de-pobreza-2025"), F_GASTO, F_POBLACION])
     )
 }
 

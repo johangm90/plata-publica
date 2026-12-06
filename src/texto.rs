@@ -1,6 +1,7 @@
 //! Todo lo que convierte datos del Estado en palabras y cifras legibles.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn esc(s: &str) -> String {
@@ -63,6 +64,27 @@ pub fn sin_tildes(s: &str) -> String {
         .to_lowercase()
 }
 
+/// Repone la tilde de una palabra en minúsculas que los datos oficiales traen sin
+/// ella ("construccion," -> "construcción,"). Solo toca casos seguros: las
+/// terminaciones -ción, -sión, -logía, -grafía y una lista de palabras frecuentes.
+pub fn acentuar(palabra: &str) -> String {
+    static LISTA: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    let lista = LISTA.get_or_init(|| include_str!("../static/acentos.txt").lines().filter_map(|l| l.split_once(' ')).collect());
+    let Some(ini) = palabra.find(|c: char| c.is_alphabetic()) else { return palabra.to_string() };
+    let fin = palabra.rfind(|c: char| c.is_alphabetic()).map(|i| i + palabra[i..].chars().next().map_or(1, char::len_utf8)).unwrap_or(palabra.len());
+    let nucleo = &palabra[ini..fin];
+    let nuevo = if let Some(v) = lista.get(nucleo) {
+        v.to_string()
+    } else if nucleo.len() > 5 && (nucleo.ends_with("cion") || nucleo.ends_with("sion")) {
+        format!("{}ón", &nucleo[..nucleo.len() - 2])
+    } else if nucleo.len() > 6 && (nucleo.ends_with("logia") || nucleo.ends_with("grafia")) {
+        format!("{}ía", &nucleo[..nucleo.len() - 2])
+    } else {
+        return palabra.to_string();
+    };
+    format!("{}{nuevo}{}", &palabra[..ini], &palabra[fin..])
+}
+
 fn mayuscula_inicial(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -78,6 +100,7 @@ pub fn titulo(s: &str) -> String {
         .enumerate()
         .map(|(i, p)| {
             let l = p.to_lowercase();
+            let l = acentuar(&l);
             if es_sigla(p) {
                 p.to_string()
             } else if i > 0 && MENORES.contains(&l.as_str()) {
@@ -134,7 +157,7 @@ pub fn oracion(s: &str, lugares: &HashSet<String>) -> String {
             if es_codigo || es_sigla(p) {
                 return p.to_string();
             }
-            let l = p.to_lowercase();
+            let l = acentuar(&p.to_lowercase());
             let clave: String = sin_tildes(&l).chars().filter(|c| c.is_alphabetic()).collect();
             if lugares.contains(&clave) {
                 // "(cayma" -> "(Cayma": la mayúscula va en la primera letra, no en el signo.
@@ -363,12 +386,23 @@ mod pruebas {
         assert_eq!(ritmo(60, 93).0, "lento");
         assert_eq!(ritmo(90, 93).0, "bien");
         let lugares = palabras_de_lugar(["AREQUIPA", "MAJES"].into_iter());
-        assert_eq!(oracion("MEJORAMIENTO DE LA VIA AR-116 I.E. (AREQUIPA)", &lugares), "Mejoramiento de la via AR-116 I.E. (Arequipa)");
+        assert_eq!(oracion("MEJORAMIENTO DE LA VIA AR-116 I.E. (AREQUIPA)", &lugares), "Mejoramiento de la vía AR-116 I.E. (Arequipa)");
         assert_eq!(oracion("MAJES SIGUAS - II ETAPA", &lugares), "Majes siguas - II etapa");
         assert_eq!(titulo("AKROS CONSTRUCCIONES S.R.L."), "Akros Construcciones S.R.L.");
         assert_eq!(titulo("MEDICAL CHANNEL S.A.C."), "Medical Channel S.A.C.");
         assert_eq!(reponer_enie("COMPA¿IA LIMITADA ¿QUE?"), "COMPAÑIA LIMITADA ¿QUE?");
         assert_eq!(titulo("MINISTERIO DE TRANSPORTES Y COMUNICACIONES - MTC"), "Ministerio de Transportes y Comunicaciones - MTC");
+    }
+
+    #[test]
+    fn tildes() {
+        assert_eq!(acentuar("construccion,"), "construcción,");
+        assert_eq!(acentuar("(publica)"), "(pública)");
+        assert_eq!(acentuar("construcción"), "construcción");
+        assert_eq!(acentuar("naciones"), "naciones");
+        assert_eq!(acentuar("2024"), "2024");
+        assert_eq!(titulo("JOSE LUIS BUSTAMANTE Y RIVERO"), "José Luis Bustamante y Rivero");
+        assert_eq!(titulo("ANGEL DEL PERU S.A."), "Ángel del Perú S.A.");
     }
 
     #[test]
