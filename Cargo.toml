@@ -1,0 +1,17 @@
+[package]
+name = "plata"
+version = "0.1.0"
+edition = "2021"
+description = "Convierte los datos abiertos del MEF en un sitio estático que cualquiera puede leer en su celular"
+
+[dependencies]
+anyhow = "1"
+calamine = "0.39.0"
+csv = "1"
+ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

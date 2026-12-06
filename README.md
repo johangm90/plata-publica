@@ -1,0 +1,103 @@
+# Plata Pública (nombre provisional)
+
+El presupuesto público del Perú, explicado para leerlo en el celular: cuánto
+tiene cada región, cuánto ha gastado, quién lo gasta y cómo van las obras.
+
+Un programa en Rust baja los datos abiertos del MEF, los resume y genera un
+sitio estático. No hay servidor ni base de datos: `dist/` se sube a cualquier
+hosting de archivos.
+
+## Uso
+
+```sh
+cargo build --release
+./target/release/plata bajar     # ~1.2 GB a data/raw/nacional; tarda unos 7 min
+./target/release/plata generar   # crea dist/ con las 25 regiones en ~30 s
+python3 -m http.server 8000 --directory dist   # para verlo en local
+```
+
+`cargo test` corre las pruebas de formato de montos, nombres y fechas.
+
+## De dónde salen los datos
+
+Portal de datos abiertos del MEF (https://datosabiertos.mef.gob.pe), que se
+actualiza a diario:
+
+- **Gasto**: «Presupuesto y Ejecución de Gasto», archivo diario del año
+  (`AAAA-Gasto-Diario.zip`). Se lee desde el zip, sin descomprimir, y se agrupa
+  por `DEPARTAMENTO_META` (dónde se gasta, no dónde está la entidad). El
+  presupuesto (PIM) viene en las filas de mes 0 y el gasto (devengado) en los
+  meses 1 a 12.
+- **Obras**: «Detalle de inversiones» de Invierte.pe, agrupado por
+  `DEPARTAMENTO`. Se muestran las activas con presupuesto o gasto este año.
+  «Plata pagada» es el devengado de años anteriores más el de este año,
+  dividido entre el costo actualizado.
+
+- **Población**: INEI, «Población total proyectada al 30 de junio de cada año,
+  según departamento, provincia y distrito, 2018-2026». La columna 2026 está
+  en `static/poblacion.txt` (ubigeo|habitantes) y se usa para las cifras por
+  persona.
+
+Cada bloque del sitio termina con un enlace a su fuente oficial, y cada obra
+enlaza a su ficha en el MEF. Es una regla del proyecto: todo dato nuevo debe
+llevar su enlace.
+
+- **Contratos**: Contrataciones Abiertas del OECE
+  (https://contratacionesabiertas.oece.gob.pe), un zip por mes de
+  convocatoria en `data/raw/nacional/contratos/`. Se muestran los contratos en
+  soles firmados en el año, agrupados por el departamento donde tiene su sede
+  la entidad compradora. El «identificador de proyecto» del contrato es el
+  código único de la obra, y con él se enlazan contratos y obras.
+
+- **Consorcios**: «Proveedores y Consorcios» del portal CONOSCE del OECE, un
+  Excel por año con los integrantes de cada consorcio adjudicado. El código
+  del consorcio coincide con el identificador del proveedor en los contratos.
+
+## Verificación contra la Consulta Amigable
+
+El 6 de diciembre de 2026 se compararon el total nacional y las 25 regiones
+(presupuesto y gasto) con la Consulta Amigable del MEF, vista «¿Dónde se
+gasta?»: coinciden todas. Conviene repetir la comparación antes de cada
+publicación importante.
+
+## Lima
+
+El departamento de Lima se muestra como una sola región, pero separa por dentro
+Lima Metropolitana (provincia de Lima, ubigeo 1501) de Lima Provincias, y el
+Gobierno Regional de Lima de la Municipalidad Metropolitana en sus funciones
+regionales. Su puesto entre regiones, su color en el mapa y su monto por persona
+se calculan sin los ministerios y entidades nacionales. La página avisa que allí se registra gran parte del gasto del
+gobierno central.
+
+## Publicación
+
+El sitio se aloja en Cloudflare Pages (decisión del 6 de diciembre de 2026):
+
+```sh
+npx wrangler login                                        # una sola vez
+npx wrangler pages deploy dist --project-name plata-publica
+```
+
+### Actualización diaria
+
+`.github/workflows/actualizar.yml` baja los datos, genera el sitio y lo publica
+cada día a medianoche (hora de Lima). Necesita dos secretos en el repositorio:
+`CLOUDFLARE_API_TOKEN` (permiso «Cloudflare Pages: Edit») y
+`CLOUDFLARE_ACCOUNT_ID`.
+
+## Piezas de terceros
+
+- Íconos: [Lucide](https://lucide.dev) (licencia ISC), solo los que se usan,
+  en `static/iconos.txt`. No se usan emojis.
+- Tipografía de títulos: Bricolage Grotesque (licencia OFL), recortada a los
+  caracteres del español en `static/letra.woff2`.
+- Contorno de departamentos: `peru_departamental_simple.geojson` del
+  repositorio juaneladio/peru-geojson, simplificado en `static/mapa.txt`.
+  Licencia MPL-2.0: el archivo derivado se mantiene bajo esa misma licencia
+  (ver `static/mapa.LICENCIA.txt`).
+
+## Pendiente
+
+- Los datos del MEF vienen en mayúsculas y a menudo sin tildes; los nombres se
+  arreglan de forma aproximada (`src/texto.rs`).
+- Ícono PNG para instalar la app en iPhone.

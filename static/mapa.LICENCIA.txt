@@ -1,0 +1,5 @@
+mapa.txt es una versión simplificada y reproyectada de peru_departamental_simple.geojson,
+del repositorio https://github.com/juaneladio/peru-geojson.
+
+Este archivo se distribuye bajo la Mozilla Public License 2.0.
+Texto de la licencia: https://www.mozilla.org/MPL/2.0/

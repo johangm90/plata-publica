@@ -1,0 +1,1036 @@
+//! Genera el sitio estático: HTML ya resuelto, con el CSS dentro de cada
+//! página para que cargue en una sola petición.
+
+use crate::consorcios::Consorcios;
+use crate::contratos::{Contrato, Contratos};
+use crate::deptos::Depto;
+use crate::fetch::ANIO;
+use crate::gasto::{Gasto, Monto, Municipalidad};
+use crate::obras::{Obra, Obras};
+use crate::texto::*;
+use anyhow::Result;
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+    fs,
+    path::Path,
+};
+
+const NOMBRE: &str = "Plata Pública";
+const CSS: &str = include_str!("../static/estilo.css");
+const FILTRO: &str = include_str!("../static/filtro.js");
+/// Contorno de cada departamento: "ancho alto" y luego "código|x|y|trazo".
+const MAPA: &str = include_str!("../static/mapa.txt");
+/// Íconos de Lucide (licencia ISC): "nombre|contenido del svg". Solo viajan los que la página usa.
+const ICONOS: &str = include_str!("../static/iconos.txt");
+/// Población proyectada a 2026 por el INEI: "ubigeo|habitantes" (departamentos, provincias y distritos).
+const POBLACION: &str = include_str!("../static/poblacion.txt");
+
+// Páginas oficiales de donde sale cada dato.
+const F_GASTO: (&str, &str) = ("MEF, Presupuesto y Ejecución de Gasto", "https://datosabiertos.mef.gob.pe/dataset/presupuesto-y-ejecucion-de-gasto");
+const F_OBRAS: (&str, &str) = ("MEF, Detalle de inversiones (Invierte.pe)", "https://datosabiertos.mef.gob.pe/dataset/detalle-de-inversiones");
+const F_POBLACION: (&str, &str) = (
+    "INEI, población proyectada 2018-2026",
+    "https://www.gob.pe/institucion/inei/informes-publicaciones/6894980-peru-poblacion-total-proyectada-al-30-de-junio-de-cada-ano-segun-departamento-provincia-y-distrito-2018-2026",
+);
+const F_CONTRATOS: (&str, &str) = ("OECE, Contrataciones Abiertas", "https://contratacionesabiertas.oece.gob.pe/");
+const PROCESO: &str = "https://contratacionesabiertas.oece.gob.pe/proceso/";
+const ENTIDAD: &str = "https://contratacionesabiertas.oece.gob.pe/entidad/";
+const PROVEEDOR: &str = "https://apps.oece.gob.pe/perfilprov-ui/ficha/";
+/// Cuántos contratos entran en la página de contratos (los de mayor monto).
+const MAX_CONTRATOS: usize = 100;
+const F_CONSORCIOS: (&str, &str) = (
+    "OECE, Proveedores y Consorcios",
+    "https://bi.seace.gob.pe/pentaho/api/repos/%3Apublic%3Aportal%3Adatosabiertos.html/content?userid=public&amp;password=key",
+);
+const F_CONSULTA: (&str, &str) = ("Consulta Amigable del MEF", "https://apps5.mineco.gob.pe/transparencia/Navegador/default.aspx");
+
+/// Línea "Fuente oficial: …" con enlaces, al pie de cada bloque.
+fn fuente(fuentes: &[(&str, &str)]) -> String {
+    let enlaces: Vec<String> = fuentes.iter().map(|(t, u)| format!("<a href=\"{u}\">{t}</a>")).collect();
+    format!("<p class=\"fuente\">Fuente oficial: {}</p>", enlaces.join(" y "))
+}
+
+/// Habitantes de un departamento ("040000"), provincia o distrito ("040128").
+fn habitantes(ubigeo: &str) -> Option<u64> {
+    POBLACION.lines().find_map(|l| l.split_once('|').filter(|(u, _)| *u == ubigeo).and_then(|(_, n)| n.parse().ok()))
+}
+
+/// Fila de composición: qué parte del presupuesto es cada cosa.
+fn fila_parte(nombre: &str, m: &Monto, total: f64) -> String {
+    let p = pct(m.presupuesto, total);
+    format!(
+        "<li><div class=\"t\"><b>{nombre}</b></div>{}<div class=\"t\"><span class=\"n\"><b>S/ {p}</b> de cada S/ 100</span><span class=\"sub n\">{}</span></div></li>",
+        barra(p),
+        soles(m.presupuesto),
+    )
+}
+
+/// Lista de composición con las `n` partes mayores y el resto agrupado.
+fn partes_de(lista: &[(String, Monto)], total: f64, n: usize, nombrar: fn(&str) -> (&'static str, String)) -> String {
+    let mut h = String::from("<ul>");
+    let n = n.min(lista.len());
+    for (clave, m) in &lista[..n] {
+        let (ic, amigable) = nombrar(clave);
+        h.push_str(&fila_parte(&format!("{}{}", icono(ic), esc(&amigable)), m, total));
+    }
+    let resto: f64 = lista[n..].iter().map(|(_, m)| m.presupuesto).sum();
+    if resto > 0.0 {
+        h.push_str(&fila_parte(&format!("{}Todo lo demás", icono("ellipsis")), &Monto { presupuesto: resto, gastado: 0.0 }, total));
+    }
+    h.push_str("</ul>");
+    h
+}
+/// Cuántas obras entran en la página de obras (las de mayor costo).
+const MAX_OBRAS: usize = 150;
+/// Para "las que menos han gastado" solo se comparan municipalidades con al menos este presupuesto.
+const PISO_COMPARACION: f64 = 10_000_000.0;
+/// Departamentos demasiado pequeños en el mapa para llevar su cifra encima.
+const SIN_ETIQUETA: [&str; 2] = ["07", "24"];
+
+pub struct Region {
+    pub depto: &'static Depto,
+    pub gasto: Gasto,
+    pub obras: Obras,
+    pub contratos: Contratos,
+}
+
+impl Region {
+    /// Lo que se compara entre regiones. En Lima se dejan fuera los ministerios y
+    /// entidades nacionales, que registran allí el gasto de todo el país.
+    fn comparable(&self) -> Monto {
+        let g = &self.gasto;
+        if self.depto.codigo == "15" {
+            Monto { presupuesto: g.regional.presupuesto + g.municipal.presupuesto, gastado: g.regional.gastado + g.municipal.gastado }
+        } else {
+            Monto { presupuesto: g.total.presupuesto, gastado: g.total.gastado }
+        }
+    }
+
+    fn pct(&self) -> u32 {
+        let m = self.comparable();
+        pct(m.gastado, m.presupuesto)
+    }
+}
+
+/// Lo que todas las páginas necesitan saber del momento en que se generan.
+struct Hoy<'a> {
+    fecha: &'a str,
+    mes: usize,
+    /// Porcentaje del año que ya transcurrió.
+    anio_pct: u32,
+    dias_restantes: i64,
+}
+
+pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, fecha: &str, dist: &Path) -> Result<()> {
+    fs::create_dir_all(dist)?;
+    fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
+    fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
+    fs::write(dist.join("manifest.webmanifest"), include_str!("../static/manifest.webmanifest"))?;
+    fs::write(dist.join("letra.woff2"), include_bytes!("../static/letra.woff2"))?;
+    fs::write(dist.join("_headers"), include_str!("../static/_headers"))?;
+
+    let (dia, total) = dia_del_anio(fecha).unwrap_or((365, 365));
+    let hoy = Hoy {
+        fecha,
+        mes: partes(fecha).map(|p| p.1).unwrap_or(12),
+        anio_pct: (100 * dia / total) as u32,
+        dias_restantes: total - dia,
+    };
+
+    // De la que más gastó a la que menos; el puesto sale de este orden.
+    let mut orden: Vec<&Region> = regiones.iter().collect();
+    orden.sort_by(|a, b| {
+        let razon = |r: &Region| {
+            let m = r.comparable();
+            m.gastado / m.presupuesto.max(1.0)
+        };
+        razon(b).total_cmp(&razon(a))
+    });
+
+    // Contratos de cada obra (por su código único), sin importar qué región los firmó.
+    let mut por_obra: HashMap<&str, Vec<&Contrato>> = HashMap::new();
+    for c in regiones.iter().flat_map(|r| &r.contratos.lista).filter(|c| !c.cui.is_empty()) {
+        por_obra.entry(c.cui.as_str()).or_default().push(c);
+    }
+
+    let mut peso = escribir(dist, "", &portada(pais, &orden, &hoy))?;
+    for (i, r) in orden.iter().enumerate() {
+        let s = r.depto.slug;
+        peso += escribir(dist, s, &pagina_region(r, i + 1, orden.len(), &por_obra, consorcios, &hoy))?;
+        peso += escribir(dist, &format!("{s}/municipalidades"), &pagina_municipalidades(r, &hoy))?;
+        peso += escribir(dist, &format!("{s}/obras"), &pagina_obras(r, &por_obra, &hoy))?;
+        peso += escribir(dist, &format!("{s}/contratos"), &pagina_contratos(r, consorcios, &hoy))?;
+    }
+    println!("{} páginas, {} KB en total", 1 + 4 * orden.len(), peso / 1024);
+    Ok(())
+}
+
+fn escribir(dist: &Path, carpeta: &str, html: &str) -> Result<usize> {
+    let dir = dist.join(carpeta);
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join("index.html"), html)?;
+    Ok(html.len())
+}
+
+// ---------------------------------------------------------------- piezas
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Resumen,
+    Municipios,
+    Obras,
+    Contratos,
+}
+
+struct Pagina<'a> {
+    titulo: &'a str,
+    descripcion: &'a str,
+    /// Ruta relativa hasta la raíz del sitio: "./", "../" o "../../".
+    raiz: &'a str,
+    /// En las páginas de una región: la pestaña activa y la ruta a su resumen.
+    tabs: Option<(Tab, &'a str)>,
+    cuerpo: &'a str,
+    guion: &'a str,
+}
+
+fn armar(p: Pagina, hoy: &Hoy) -> String {
+    let raiz = p.raiz;
+    let mut h = String::with_capacity(p.cuerpo.len() + 8000);
+    write!(
+        h,
+        "<!doctype html><html lang=\"es-PE\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\
+<title>{}</title><meta name=\"description\" content=\"{}\">\
+<meta name=\"theme-color\" content=\"#0a7d55\">\
+<link rel=\"manifest\" href=\"{raiz}manifest.webmanifest\">\
+<link rel=\"icon\" href=\"{raiz}icono.svg\" type=\"image/svg+xml\">\
+<link rel=\"preload\" href=\"{raiz}letra.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\
+<style>@font-face{{font-family:B;src:url({raiz}letra.woff2) format(\"woff2\");font-weight:700;font-display:swap}}",
+        esc(p.titulo),
+        esc(p.descripcion)
+    )
+    .unwrap();
+    h.push_str(CSS);
+    write!(
+        h,
+        "</style></head><body{}><header><a class=\"marca\" href=\"{raiz}\">{NOMBRE}</a>",
+        if p.tabs.is_some() { " class=\"con-tabs\"" } else { "" }
+    )
+    .unwrap();
+    if p.tabs.is_some() {
+        write!(h, "<a href=\"{raiz}\">Cambiar de región</a>").unwrap();
+    }
+    h.push_str("</header><main>");
+    // "S/" nunca debe quedar solo al final de una línea.
+    h.push_str(&p.cuerpo.replace("S/ ", "S/\u{a0}"));
+    write!(
+        h,
+        "</main><footer><p>Cifras del Ministerio de Economía y Finanzas, tomadas de su \
+<a href=\"https://datosabiertos.mef.gob.pe/\">portal de datos abiertos</a> el {}. \
+{NOMBRE} es un proyecto ciudadano independiente: no pertenece al Estado.</p>\
+<details><summary>Cómo leer estas cifras</summary>\
+<p><b>Presupuesto</b> es la plata disponible para el año: lo aprobado al inicio más lo que se añadió después. El MEF lo llama PIM.</p>\
+<p><b>Gastado</b> es lo que ya se recibió y debe pagarse: obras avanzadas, compras entregadas, sueldos del mes. El MEF lo llama devengado.</p>\
+<p><b>Va bien, va regular o va lento</b> compara lo gastado con el tiempo transcurrido. Hoy ya pasó el {a}% del año: «va bien» es haber gastado al menos {b}% y «va lento» es estar por debajo de {l}%. Es una guía, no una nota: gastar rápido no siempre es gastar bien.</p>\
+<p>Las cifras de una región suman todo lo que el Estado gasta dentro de ella: ministerios, gobierno regional y municipalidades.</p>\
+</details></footer>",
+        fecha_larga(hoy.fecha),
+        a = hoy.anio_pct,
+        b = hoy.anio_pct.saturating_sub(10),
+        l = hoy.anio_pct.saturating_sub(25),
+    )
+    .unwrap();
+    if let Some((activa, base)) = p.tabs {
+        h.push_str("<nav class=\"tabs\" aria-label=\"Secciones de la región\">");
+        for (tab, texto, ic, ruta) in [
+            (Tab::Resumen, "Resumen", "chart-pie", ""),
+            (Tab::Municipios, "Municipios", "building-2", "municipalidades/"),
+            (Tab::Obras, "Obras", "construction", "obras/"),
+            (Tab::Contratos, "Contratos", "file-text", "contratos/"),
+        ] {
+            let actual = if tab == activa { " aria-current=\"page\"" } else { "" };
+            write!(h, "<a href=\"{base}{ruta}\"{actual}>{}{texto}</a>", icono(ic)).unwrap();
+        }
+        h.push_str("</nav>");
+    }
+    let dibujos = simbolos(&h);
+    h.push_str(&dibujos);
+    write!(h, "<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('{raiz}sw.js')</script>").unwrap();
+    if !p.guion.is_empty() {
+        write!(h, "<script>{}</script>", p.guion).unwrap();
+    }
+    h.push_str("</body></html>");
+    h
+}
+
+/// Referencia a un ícono; `armar` añade al final su dibujo una sola vez por página.
+fn icono(nombre: &str) -> String {
+    format!("<svg class=\"ic\" aria-hidden=\"true\"><use href=\"#i-{nombre}\"/></svg>")
+}
+
+/// Dibujos de los íconos que aparecen en `html`, como símbolos reutilizables.
+fn simbolos(html: &str) -> String {
+    let mut h = String::from("<svg hidden>");
+    for linea in ICONOS.lines() {
+        if let Some((nombre, dibujo)) = linea.split_once('|') {
+            if html.contains(&format!("#i-{nombre}\"")) {
+                write!(h, "<symbol id=\"i-{nombre}\" viewBox=\"0 0 24 24\">{dibujo}</symbol>").unwrap();
+            }
+        }
+    }
+    h.push_str("</svg>");
+    h
+}
+
+fn chip(gastado_pct: u32, hoy: &Hoy) -> String {
+    let (clase, ic, texto) = ritmo(gastado_pct, hoy.anio_pct);
+    format!("<span class=\"chip {clase}\">{}{texto}</span>", icono(ic))
+}
+
+fn barra(porcentaje: u32) -> String {
+    format!("<div class=\"b\"><i style=\"width:{}%\"></i></div>", porcentaje.min(100))
+}
+
+/// Barra gruesa de lo gastado, con una raya en el punto del año en que estamos.
+fn medidor(gastado_pct: u32, hoy: &Hoy) -> String {
+    format!(
+        "<div class=\"med\" role=\"img\" aria-label=\"Gastado: {g}%. Año transcurrido: {a}%\"><i style=\"width:{g}%\"></i><b style=\"left:{a}%\"></b></div>\
+<p class=\"sub\">La raya marca cuánto del año ya pasó: {a}%.</p>",
+        g = gastado_pct.min(100),
+        a = hoy.anio_pct.min(100),
+    )
+}
+
+fn trio(m: &Monto) -> String {
+    let mut h = String::from("<div class=\"trio\">");
+    for (etiqueta, valor) in [("Tiene", m.presupuesto), ("Gastó", m.gastado), ("Le falta gastar", m.falta())] {
+        let (n, unidad) = soles_partes(valor);
+        write!(h, "<div><span>{etiqueta}</span><b class=\"n\">{n}</b><span>{unidad}</span></div>").unwrap();
+    }
+    h.push_str("</div>");
+    h
+}
+
+/// Fila con nombre, porcentaje, barra y "Gastó X de Y".
+fn fila(nombre: &str, m: &Monto, extra: &str, busqueda: Option<&str>) -> String {
+    let p = pct(m.gastado, m.presupuesto);
+    let attr = busqueda.map(|b| format!(" data-q=\"{}\"", esc(b))).unwrap_or_default();
+    format!(
+        "<li{attr}><div class=\"t\"><b>{nombre}</b><span class=\"n\">{p}%</span></div>{}<p class=\"sub\">Gastó {} de {}{extra}</p></li>",
+        barra(p),
+        soles(m.gastado),
+        soles(m.presupuesto),
+    )
+}
+
+fn fila_municipalidad(m: &Municipalidad, hoy: &Hoy, con_busqueda: bool) -> String {
+    let nombre = municipalidad(&m.nombre);
+    let p = pct(m.total.gastado, m.total.presupuesto);
+    let attr = if con_busqueda {
+        format!(" data-q=\"{}\"", esc(&sin_tildes(&format!("{nombre} {}", m.provincia))))
+    } else {
+        String::new()
+    };
+    format!(
+        "<li{attr}><div class=\"t\"><b>{}</b><span class=\"n\">{p}%</span></div>{}\
+<div class=\"t\"><p class=\"sub\">Gastó {} de {}{}<br>Provincia de {}</p>{}</div></li>",
+        esc(&nombre),
+        barra(p),
+        soles(m.total.gastado),
+        soles(m.total.presupuesto),
+        match habitantes(&m.ubigeo) {
+            Some(h) if h > 0 => format!("<br>{} por habitante del distrito", soles_exactos(m.total.presupuesto / h as f64)),
+            _ => String::new(),
+        },
+        esc(&titulo(&m.provincia)),
+        chip(p, hoy),
+    )
+}
+
+fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Vec<&Contrato>>, con_busqueda: bool) -> String {
+    let lugar = match (o.distrito.is_empty(), o.provincia.is_empty()) {
+        (false, false) => format!("{}, provincia de {}", titulo(&o.distrito), titulo(&o.provincia)),
+        (true, false) => format!("Provincia de {}", titulo(&o.provincia)),
+        _ => String::new(),
+    };
+    let p = pct(o.pagado, o.costo);
+    let attr = if con_busqueda {
+        let q = sin_tildes(&format!("{} {} {} {} {}", o.nombre, o.entidad, o.distrito, o.provincia, o.codigo));
+        format!(" data-q=\"{}\"", esc(&q))
+    } else {
+        String::new()
+    };
+    let mut h = format!("<li{attr}><b>{}</b><p class=\"sub\">{}", esc(&oracion(&o.nombre, lugares)), esc(&titulo(&o.entidad)));
+    if !lugar.is_empty() {
+        write!(h, ". {}", esc(&lugar)).unwrap();
+    }
+    write!(
+        h,
+        "</p><div class=\"t\" style=\"margin-top:.6rem\"><span>Plata pagada</span><span class=\"n\">{p}%</span></div>{}\
+<p class=\"sub\">{} de un costo de {}</p>",
+        barra(p),
+        soles(o.pagado),
+        soles(o.costo),
+    )
+    .unwrap();
+    if let Some(f) = o.avance_fisico {
+        let f = f.round() as u32;
+        write!(
+            h,
+            "<div class=\"t\" style=\"margin-top:.5rem\"><span>Avance de la obra</span><span class=\"n\">{f}%</span></div>\
+<div class=\"b fis\"><i style=\"width:{f}%\"></i></div><p class=\"sub\">Según lo que declara la entidad</p>"
+        )
+        .unwrap();
+    }
+    let mut datos = vec![format!("Este año: gastó {} de {}", soles(o.gastado_anio), soles(o.presupuesto_anio))];
+    if let Some((a, _, _)) = partes(&o.inicio) {
+        datos.push(format!("Empezó en {a}"));
+    }
+    if let Some(f) = mes_y_anio(&o.fin) {
+        datos.push(format!("Fin programado: {f}"));
+    }
+    write!(
+        h,
+        "<p class=\"sub\" style=\"margin-top:.5rem\">{}. <a href=\"https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={c}&amp;tipo=2\">Ficha oficial {c}</a></p>",
+        datos.join(". "),
+        c = esc(&o.codigo)
+    )
+    .unwrap();
+    if let Some(contratos) = por_obra.get(o.codigo.as_str()) {
+        write!(h, "<details class=\"mas\"><summary>{} en {ANIO} para esta obra</summary>", plural(contratos.len(), "contrato firmado", "contratos firmados")).unwrap();
+        for c in contratos.iter().take(5) {
+            write!(h, "<p class=\"sub\"><a href=\"{PROCESO}{}\">{}</a>, {}</p>", esc(&c.ocid), esc(&titulo(&c.proveedor)), soles(c.monto)).unwrap();
+        }
+        if contratos.len() > 5 {
+            write!(h, "<p class=\"sub\">y {} más.</p>", contratos.len() - 5).unwrap();
+        }
+        h.push_str("</details>");
+    }
+    h.push_str("</li>");
+    h
+}
+
+/// Nombres de lugar de la región, para devolverles la mayúscula en los nombres de obras.
+fn lugares_de(r: &Region) -> HashSet<String> {
+    let obras = r.obras.lista.iter().take(MAX_OBRAS * 4).flat_map(|o| [o.distrito.as_str(), o.provincia.as_str()]);
+    palabras_de_lugar(obras.chain([r.depto.mef, "PERU"]))
+}
+
+fn grafico_meses(g: &Gasto, hoy: &Hoy) -> String {
+    let max = g.meses.iter().cloned().fold(1.0, f64::max);
+    let mut h = String::from("<div class=\"meses\" role=\"img\" aria-label=\"Gasto de cada mes\">");
+    for (i, v) in g.meses.iter().enumerate() {
+        let clase = if i + 1 == hoy.mes { " class=\"hoy\"" } else { "" };
+        write!(h, "<i{clase} style=\"height:{:.0}%\" title=\"{}: {}\"></i>", 100.0 * v / max, titulo(mes(i + 1)), soles(*v)).unwrap();
+    }
+    h.push_str("</div><div class=\"ejes\" aria-hidden=\"true\">");
+    for inicial in ["E", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"] {
+        write!(h, "<span>{inicial}</span>").unwrap();
+    }
+    h.push_str("</div>");
+    if let Some((i, v)) = g.meses.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)) {
+        write!(h, "<p class=\"sub\">El mes de más gasto fue {}, con {}. {} aún no termina.</p>", mes(i + 1), soles(*v), titulo(mes(hoy.mes))).unwrap();
+    }
+    h.push_str("<details><summary>Ver la cifra de cada mes</summary><ul>");
+    for (i, v) in g.meses.iter().enumerate().take(hoy.mes) {
+        write!(h, "<li class=\"t\"><span>{}</span><span class=\"n\">{}</span></li>", titulo(mes(i + 1)), soles(*v)).unwrap();
+    }
+    h.push_str("</ul></details>");
+    h
+}
+
+/// Mapa del Perú: cada región es un enlace y su color dice cuánto ha gastado.
+fn mapa(orden: &[&Region]) -> String {
+    let (min, max) = orden.iter().fold((100, 0), |(lo, hi), r| (lo.min(r.pct()), hi.max(r.pct())));
+    let paso = ((max - min) as f64 / 5.0).max(1.0);
+    let tramo = |p: u32| (((p - min) as f64 / paso) as usize).min(4);
+
+    let mut lineas = MAPA.lines();
+    let (ancho, alto) = lineas.next().and_then(|l| l.split_once(' ')).unwrap_or(("300", "440"));
+    let mut formas = String::new();
+    let mut cifras = String::new();
+    for linea in lineas {
+        let campos: Vec<&str> = linea.splitn(4, '|').collect();
+        let [codigo, x, y, trazo] = campos[..] else { continue };
+        let Some(r) = orden.iter().find(|r| r.depto.codigo == codigo) else { continue };
+        let (p, t) = (r.pct(), tramo(r.pct()));
+        write!(
+            formas,
+            "<a href=\"{}/\" aria-label=\"{}: gastó {p}%\"><path fill=\"var(--m{})\" d=\"{trazo}\"/></a>",
+            r.depto.slug,
+            r.depto.nombre,
+            t + 1
+        )
+        .unwrap();
+        if !SIN_ETIQUETA.contains(&codigo) {
+            let clase = if t >= 3 { " class=\"osc\"" } else { "" };
+            write!(cifras, "<text{clase} x=\"{x}\" y=\"{y}\" dy=\"3\">{p}</text>").unwrap();
+        }
+    }
+    let mut h = format!("<svg class=\"mapa\" viewBox=\"-2 -2 {} {}\" role=\"group\" aria-label=\"Mapa del Perú por regiones\">{formas}{cifras}</svg><div class=\"esc\" aria-hidden=\"true\">", ancho.parse::<u32>().unwrap_or(300) + 4, alto.parse::<u32>().unwrap_or(440) + 4);
+    for i in 1..=5 {
+        write!(h, "<i style=\"background:var(--m{i})\"></i>").unwrap();
+    }
+    write!(h, "</div><div class=\"esc-t\"><span>Gastó menos ({min}%)</span><span>Gastó más ({max}%)</span></div>").unwrap();
+    h
+}
+
+// ---------------------------------------------------------------- páginas
+
+fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
+    let p = pct(pais.total.gastado, pais.total.presupuesto);
+    let mut c = String::from("<h1>¿Cómo va el gasto público en tu región?</h1><p>Elige tu región o tócala en el mapa.</p><div class=\"busca\"><label for=\"r\">Tu región</label><select id=\"r\"><option value=\"\">Elige una región</option>");
+    let mut alfabetico: Vec<&&Region> = orden.iter().collect();
+    alfabetico.sort_by_key(|r| r.depto.slug);
+    for r in alfabetico {
+        write!(c, "<option value=\"{}/\">{}</option>", r.depto.slug, r.depto.nombre).unwrap();
+    }
+    c.push_str("</select></div><div class=\"carta\"><h2>Cuánto gastó cada región</h2><p class=\"sub\">El número es cuánto gastó de cada S/ 100 que tiene este año. Lima se cuenta sin los ministerios.</p>");
+    c.push_str(&mapa(orden));
+    write!(
+        c,
+        "</div><div class=\"carta\"><p class=\"sub\">Todo el Perú, al {}</p><p class=\"grande\">El Estado gastó S/ {p} de cada S/ 100</p>{}{}</div>",
+        fecha_larga(hoy.fecha),
+        medidor(p, hoy),
+        format!("{}{}", trio(&pais.total), fuente(&[F_GASTO, F_CONSULTA]))
+    )
+    .unwrap();
+    write!(c, "<div class=\"carta\"><h2>Las {} regiones, de la que más gastó a la que menos</h2><ol>", orden.len()).unwrap();
+    for (i, r) in orden.iter().enumerate() {
+        let p = r.pct();
+        write!(
+            c,
+            "<li><a class=\"todo\" href=\"{}/\"><div class=\"t\"><b><span class=\"puesto\">{}</span>{}</b><span class=\"n\">{p}%</span></div>{}\
+<div class=\"t\"><p class=\"sub\">Gastó {} de {}{}</p>{}</div></a></li>",
+            r.depto.slug,
+            i + 1,
+            r.depto.nombre,
+            barra(p),
+            soles(r.comparable().gastado),
+            soles(r.comparable().presupuesto),
+            if es_lima(r) { " (sin ministerios)" } else { "" },
+            chip(p, hoy),
+        )
+        .unwrap();
+    }
+    c.push_str("</ol></div>");
+    armar(
+        Pagina {
+            titulo: &format!("{NOMBRE}: cómo va el gasto público en tu región"),
+            descripcion: "El presupuesto público del Perú en simple: cuánto tiene cada región, cuánto ha gastado y cómo van sus obras.",
+            raiz: "./",
+            tabs: None,
+            cuerpo: &c,
+            guion: "document.getElementById('r').onchange=e=>{if(e.target.value)location.href=e.target.value}",
+        },
+        hoy,
+    )
+}
+
+fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, Vec<&Contrato>>, consorcios: &Consorcios, hoy: &Hoy) -> String {
+    let (g, nombre) = (&r.gasto, r.depto.nombre);
+    let p = pct(g.total.gastado, g.total.presupuesto);
+    let mut c = String::new();
+
+    write!(
+        c,
+        "<h1>{nombre}</h1><div class=\"fila-chip\">{}<span class=\"sub\">Puesto {puesto} de {de} regiones en gasto{}</span></div><!--idx-->",
+        chip(r.pct(), hoy),
+        if es_lima(r) { ", sin contar ministerios" } else { "" }
+    )
+    .unwrap();
+    write!(
+        c,
+        "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO}, al {}</p><p class=\"grande\">Gastó S/ {p} de cada S/ 100</p>{}{}<p class=\"sub\">{}</p>",
+        fecha_larga(hoy.fecha),
+        medidor(p, hoy),
+        trio(&g.total),
+        match hoy.dias_restantes {
+            0 => "Hoy es el último día del año.".to_string(),
+            1 => "Queda 1 día para que termine el año.".to_string(),
+            n => format!("Quedan {n} días para que termine el año."),
+        }
+    )
+    .unwrap();
+    if es_lima(r) {
+        write!(
+            c,
+            "<p><b>Lima no se compara igual que las demás regiones.</b> Aquí se registra gran parte del gasto del gobierno central: de cada S/ 100, S/ {} los manejan ministerios y entidades nacionales con sede en la capital.</p>",
+            pct(g.nacional.presupuesto, g.total.presupuesto)
+        )
+        .unwrap();
+    }
+    match habitantes(&format!("{}0000", r.depto.codigo)) {
+        Some(h) if h > 0 => {
+            write!(
+                c,
+                "<p>{nombre} tiene {} de habitantes: {} equivale a <b>{} por persona</b>.</p>{}</div>",
+                personas(h),
+                if es_lima(r) { "el presupuesto de su gobierno regional y sus municipalidades" } else { "el presupuesto" },
+                soles_exactos(r.comparable().presupuesto / h as f64),
+                fuente(&[F_GASTO, F_POBLACION])
+            )
+            .unwrap();
+        }
+        _ => write!(c, "{}</div>", fuente(&[F_GASTO])).unwrap(),
+    }
+    c.push_str(
+        "<div class=\"dos\"><a href=\"municipalidades/\">Busca tu municipalidad<span>Cuánto tiene y cuánto gastó tu distrito</span></a>\
+<a href=\"obras/\">Mira las obras<span>Cuánto cuestan y cuánto han avanzado</span></a></div>",
+    );
+
+    c.push_str("<div class=\"carta\" id=\"quien\"><h2>¿Quién maneja la plata?</h2><ul>");
+    // Nivel regional: un pliego por fila si pesa al menos 1% (en Lima son dos; en otras
+    // regiones a veces un gobierno regional vecino ejecuta una obra compartida).
+    let mut otros = Monto::default();
+    for (pliego, m) in &g.regionales {
+        if m.presupuesto >= g.regional.presupuesto * 0.01 {
+            c.push_str(&fila(&esc(&nombre_pliego(pliego)), m, "", None));
+        } else {
+            otros.presupuesto += m.presupuesto;
+            otros.gastado += m.gastado;
+        }
+    }
+    // Menos de 1% del nivel regional es ruido para el lector: no se muestra.
+    if otros.presupuesto >= g.regional.presupuesto * 0.01 {
+        c.push_str(&fila("Otros gobiernos regionales", &otros, "", None));
+    }
+    if es_lima(r) {
+        for (grupo, texto) in [(true, "de Lima Metropolitana"), (false, "de Lima Provincias")] {
+            let (n, m) = suma_municipal(&g.municipalidades, grupo);
+            c.push_str(&fila(&format!("Las {n} municipalidades {texto}"), &m, "", None));
+        }
+    } else {
+        c.push_str(&fila(&format!("Las {} municipalidades", g.municipalidades.len()), &g.municipal, "", None));
+    }
+    c.push_str(&fila("Ministerios y entidades nacionales", &g.nacional, "", None));
+    write!(c, "</ul>{}</div>", fuente(&[F_GASTO])).unwrap();
+
+    c.push_str("<div class=\"carta\" id=\"en-que\"><h2>¿En qué se gasta?</h2><ul>");
+    let principales = 8.min(g.funciones.len());
+    for (f, m) in &g.funciones[..principales] {
+        let (ic, amigable) = funcion(f);
+        c.push_str(&fila(&format!("{}{}", icono(ic), esc(&amigable)), m, "", None));
+    }
+    let resto = g.funciones[principales..].iter().fold(Monto::default(), |mut a, (_, m)| {
+        a.presupuesto += m.presupuesto;
+        a.gastado += m.gastado;
+        a
+    });
+    if resto.presupuesto > 0.0 {
+        c.push_str(&fila(&format!("{}Todo lo demás", icono("ellipsis")), &resto, "", None));
+    }
+    write!(c, "</ul>{}</div>", fuente(&[F_GASTO])).unwrap();
+
+    write!(
+        c,
+        "<div class=\"carta\" id=\"tipo\"><h2>¿Sueldos, compras u obras?</h2><p class=\"sub\">Cómo se reparte el presupuesto según el tipo de gasto.</p>{}{}</div>",
+        partes_de(&g.tipos, g.total.presupuesto, 4, tipo_de_gasto),
+        fuente(&[F_GASTO])
+    )
+    .unwrap();
+    write!(
+        c,
+        "<div class=\"carta\" id=\"origen\"><h2>¿De dónde viene la plata?</h2><p class=\"sub\">El origen de cada S/ 100 del presupuesto.</p>{}{}</div>",
+        partes_de(&g.fuentes, g.total.presupuesto, 6, fuente_de_plata),
+        fuente(&[F_GASTO])
+    )
+    .unwrap();
+
+    c.push_str("<div class=\"carta\" id=\"meses\"><h2>¿Cuánto se gastó cada mes?</h2>");
+    c.push_str(&grafico_meses(g, hoy));
+    write!(c, "{}</div>", fuente(&[F_GASTO])).unwrap();
+
+    let munis = &g.municipalidades;
+    let mut lentas: Vec<&Municipalidad> = munis.iter().filter(|m| m.total.presupuesto >= PISO_COMPARACION).collect();
+    lentas.sort_by(|a, b| (a.total.gastado / a.total.presupuesto).total_cmp(&(b.total.gastado / b.total.presupuesto)));
+    if lentas.len() > 3 {
+        write!(c, "<div class=\"carta\" id=\"municipios\"><h2>Las municipalidades que menos han gastado</h2><p class=\"sub\">Entre las {} que tienen más de {}.</p><ul>", lentas.len(), soles(PISO_COMPARACION)).unwrap();
+        for m in lentas.iter().take(4) {
+            c.push_str(&fila_municipalidad(m, hoy, false));
+        }
+        write!(c, "</ul><a class=\"boton\" href=\"municipalidades/\">Ver las {} municipalidades</a>{}</div>", munis.len(), fuente(&[F_GASTO, F_POBLACION])).unwrap();
+    }
+
+    let obras = &r.obras.lista;
+    if !obras.is_empty() {
+        let lugares = lugares_de(r);
+        write!(
+            c,
+            "<div class=\"carta\" id=\"obras\"><h2>Las obras con más plata este año</h2><p class=\"sub\">Para obras hay {} y se gastó el {}%. Son {} obras con presupuesto.</p><ul>",
+            soles(g.obras.presupuesto),
+            pct(g.obras.gastado, g.obras.presupuesto),
+            miles(obras.len() as u64),
+        )
+        .unwrap();
+        let mut por_anio: Vec<&Obra> = obras.iter().collect();
+        por_anio.sort_by(|a, b| b.presupuesto_anio.total_cmp(&a.presupuesto_anio));
+        for o in por_anio.iter().take(3) {
+            c.push_str(&tarjeta_obra(o, &lugares, por_obra, false));
+        }
+        write!(c, "</ul><a class=\"boton\" href=\"obras/\">Ver las {} obras más grandes</a>{}</div>", MAX_OBRAS.min(obras.len()), fuente(&[F_OBRAS])).unwrap();
+    }
+
+    let empresas = agrupar(&r.contratos.lista, |c| (c.proveedor_id.as_str(), c.proveedor.as_str()));
+    if !empresas.is_empty() {
+        write!(
+            c,
+            "<div class=\"carta\" id=\"empresas\"><h2>Las empresas que más contrataron</h2><p class=\"sub\">Con entidades públicas que tienen su sede en {nombre}, en {ANIO}.</p><ul>"
+        )
+        .unwrap();
+        for e in empresas.iter().take(3) {
+            c.push_str(&fila_empresa(e, consorcios));
+        }
+        write!(c, "</ul><a class=\"boton\" href=\"contratos/\">Ver los contratos de {nombre}</a>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+    }
+
+    let c = con_indice(c, &[("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
+    armar(
+        Pagina {
+            titulo: &format!("{nombre}: cuánto tiene y cuánto ha gastado en {ANIO}"),
+            descripcion: &format!(
+                "{nombre} gastó {} de {} en {ANIO}. Mira quién lo gasta, en qué y cómo van las obras.",
+                soles(g.total.gastado),
+                soles(g.total.presupuesto)
+            ),
+            raiz: "../",
+            tabs: Some((Tab::Resumen, "./")),
+            cuerpo: &c,
+            guion: "",
+        },
+        hoy,
+    )
+}
+
+fn pagina_municipalidades(r: &Region, hoy: &Hoy) -> String {
+    let (nombre, munis) = (r.depto.nombre, &r.gasto.municipalidades);
+    let mut c = format!("<h1>Municipalidades de {nombre}</h1>");
+    write!(
+        c,
+        "<p>Son {}. Juntas tienen {} para {ANIO} y gastaron {}.</p>\
+<div class=\"busca\"><label for=\"q\">Busca tu distrito o provincia</label><input id=\"q\" type=\"search\" autocomplete=\"off\" placeholder=\"Escribe un nombre\"></div>\
+<p class=\"sub\" id=\"c\" aria-live=\"polite\"></p>",
+        munis.len(),
+        soles(r.gasto.municipal.presupuesto),
+        soles(r.gasto.municipal.gastado)
+    )
+    .unwrap();
+    if es_lima(r) {
+        c.push_str("<div class=\"carta\"><h2>Lima Metropolitana y Lima Provincias</h2><ul>");
+        for (grupo, texto) in [(true, "Lima Metropolitana"), (false, "Lima Provincias")] {
+            let (n, m) = suma_municipal(munis, grupo);
+            c.push_str(&fila(&format!("{texto}: {n} municipalidades"), &m, "", None));
+        }
+        write!(c, "</ul><p class=\"sub\">Las de Lima Metropolitana son las de la provincia de Lima.</p>{}</div>", fuente(&[F_GASTO])).unwrap();
+    }
+    c.push_str("<div class=\"carta\"><ul>");
+    for m in munis {
+        c.push_str(&fila_municipalidad(m, hoy, true));
+    }
+    write!(c, "</ul>{}</div>", fuente(&[F_GASTO, F_POBLACION])).unwrap();
+    armar(
+        Pagina {
+            titulo: &format!("Municipalidades de {nombre}: presupuesto y gasto {ANIO}"),
+            descripcion: &format!("Cuánto tiene y cuánto ha gastado cada municipalidad de {nombre} en {ANIO}."),
+            raiz: "../../",
+            tabs: Some((Tab::Municipios, "../")),
+            cuerpo: &c,
+            guion: FILTRO,
+        },
+        hoy,
+    )
+}
+
+fn pagina_obras(r: &Region, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy) -> String {
+    let (nombre, obras) = (r.depto.nombre, &r.obras.lista);
+    let n = MAX_OBRAS.min(obras.len());
+    let lugares = lugares_de(r);
+    let mut c = format!("<h1>Obras de {nombre}</h1>");
+    write!(
+        c,
+        "<p>{nombre} tiene {} obras con presupuesto en {ANIO}. Estas son las {n} de mayor costo.</p>\
+<div class=\"busca\"><label for=\"q\">Busca por nombre, distrito o entidad</label><input id=\"q\" type=\"search\" autocomplete=\"off\" placeholder=\"Por ejemplo: hospital\"></div>\
+<p class=\"sub\" id=\"c\" aria-live=\"polite\"></p><div class=\"carta\"><ul>",
+        miles(obras.len() as u64)
+    )
+    .unwrap();
+    for o in obras.iter().take(n) {
+        c.push_str(&tarjeta_obra(o, &lugares, por_obra, true));
+    }
+    write!(
+        c,
+        "</ul>{}</div><p class=\"sub\">En total, el Estado registra {} inversiones activas en {nombre}, incluidas las que este año no tienen presupuesto.</p>",
+        fuente(&[F_OBRAS]),
+        miles(r.obras.registradas as u64)
+    )
+    .unwrap();
+    armar(
+        Pagina {
+            titulo: &format!("Obras de {nombre}: costo y avance en {ANIO}"),
+            descripcion: &format!("Las obras públicas más grandes de {nombre}: cuánto cuestan, cuánto se ha pagado y cuánto han avanzado."),
+            raiz: "../../",
+            tabs: Some((Tab::Obras, "../")),
+            cuerpo: &c,
+            guion: FILTRO,
+        },
+        hoy,
+    )
+}
+
+/// Pone en `<!--idx-->` una fila de accesos a las secciones que la página sí tiene.
+fn con_indice(cuerpo: String, secciones: &[(&str, &str)]) -> String {
+    let mut h = String::from("<nav class=\"idx\" aria-label=\"En esta página\">");
+    for (id, texto) in secciones {
+        if cuerpo.contains(&format!("id=\"{id}\"")) {
+            write!(h, "<a href=\"#{id}\">{texto}</a>").unwrap();
+        }
+    }
+    h.push_str("</nav>");
+    cuerpo.replace("<!--idx-->", &h)
+}
+
+fn es_lima(r: &Region) -> bool {
+    r.depto.codigo == "15"
+}
+
+/// En el departamento de Lima, la provincia de Lima (ubigeo 1501) es Lima Metropolitana.
+fn es_metropolitana(m: &Municipalidad) -> bool {
+    m.ubigeo.starts_with("1501")
+}
+
+/// Cuántas municipalidades y cuánta plata suman las de Lima Metropolitana (`true`) o las de provincias.
+fn suma_municipal(munis: &[Municipalidad], metropolitana: bool) -> (usize, Monto) {
+    munis.iter().filter(|m| es_metropolitana(m) == metropolitana).fold((0, Monto::default()), |(n, mut a), m| {
+        a.presupuesto += m.total.presupuesto;
+        a.gastado += m.total.gastado;
+        (n + 1, a)
+    })
+}
+
+/// "GOBIERNO REGIONAL DEL DEPARTAMENTO DE AREQUIPA" -> "Gobierno Regional de Arequipa".
+fn nombre_pliego(pliego: &str) -> String {
+    if pliego.starts_with("MUNICIPALIDAD METROPOLITANA") {
+        return format!("{} (funciones regionales)", titulo(pliego));
+    }
+    titulo(&pliego.replace(" DEL DEPARTAMENTO DE ", " DE ").replace(" DE LA PROVINCIA CONSTITUCIONAL DEL ", " DEL "))
+}
+
+/// Suma de contratos de una empresa o de una entidad.
+struct Grupo<'a> {
+    id: &'a str,
+    nombre: &'a str,
+    monto: f64,
+    contratos: usize,
+    /// Con cuántas contrapartes distintas (entidades para una empresa, empresas para una entidad).
+    contrapartes: usize,
+}
+
+/// Agrupa contratos por la clave que devuelve `de` (id, nombre), de mayor a menor monto.
+fn agrupar<'a>(lista: &'a [Contrato], de: fn(&'a Contrato) -> (&'a str, &'a str)) -> Vec<Grupo<'a>> {
+    let mut mapa: HashMap<&str, (Grupo, HashSet<&str>)> = HashMap::new();
+    for c in lista {
+        let (id, nombre) = de(c);
+        if id.is_empty() {
+            continue;
+        }
+        let otra = if id == c.proveedor_id { c.comprador_id.as_str() } else { c.proveedor_id.as_str() };
+        let (g, vistas) = mapa.entry(id).or_insert_with(|| (Grupo { id, nombre, monto: 0.0, contratos: 0, contrapartes: 0 }, HashSet::new()));
+        g.monto += c.monto;
+        g.contratos += 1;
+        vistas.insert(otra);
+    }
+    let mut v: Vec<Grupo> = mapa
+        .into_values()
+        .map(|(mut g, vistas)| {
+            g.contrapartes = vistas.len();
+            g
+        })
+        .collect();
+    v.sort_by(|a, b| b.monto.total_cmp(&a.monto));
+    v
+}
+
+fn plural(n: usize, uno: &str, varios: &str) -> String {
+    format!("{} {}", miles(n as u64), if n == 1 { uno } else { varios })
+}
+
+fn es_ruc(s: &str) -> bool {
+    s.len() == 11 && s.chars().all(|c| c.is_ascii_digit())
+}
+
+/// "Lo integran: A, B y C", con enlace a la ficha oficial de cada empresa; vacío si no es un consorcio conocido.
+fn integrantes(proveedor_id: &str, consorcios: &Consorcios) -> String {
+    let Some(miembros) = consorcios.get(proveedor_id.trim_start_matches("PE-RUC-")) else { return String::new() };
+    let nombres: Vec<String> = miembros
+        .iter()
+        .map(|m| {
+            let nombre = esc(&titulo(&reponer_enie(&m.nombre)));
+            if es_ruc(&m.ruc) {
+                format!("<a href=\"{PROVEEDOR}{}\">{nombre}</a>", m.ruc)
+            } else {
+                nombre
+            }
+        })
+        .collect();
+    format!(
+        "<details class=\"mas\"><summary>Consorcio de {}: ver quiénes son</summary><p class=\"sub\">{}.</p></details>",
+        plural(nombres.len(), "empresa", "empresas"),
+        nombres.join("; ")
+    )
+}
+
+fn fila_empresa(e: &Grupo, consorcios: &Consorcios) -> String {
+    // Los consorcios no tienen RUC propio: solo se enlaza la ficha cuando hay un RUC de 11 dígitos.
+    let ruc = e.id.trim_start_matches("PE-RUC-");
+    let ficha = if es_ruc(ruc) { format!(" <a href=\"{PROVEEDOR}{ruc}\">Ficha oficial del proveedor</a>") } else { String::new() };
+    format!(
+        "<li><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div><p class=\"sub\">{} con {}.{ficha}</p>{}</li>",
+        esc(&titulo(&reponer_enie(e.nombre))),
+        soles(e.monto),
+        plural(e.contratos, "contrato", "contratos"),
+        plural(e.contrapartes, "entidad", "entidades"),
+        integrantes(e.id, consorcios),
+    )
+}
+
+fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
+    let (nombre, lista) = (r.depto.nombre, &r.contratos.lista);
+    let total: f64 = lista.iter().map(|c| c.monto).sum();
+    let mut c = format!("<h1>Contratos de {nombre}</h1>");
+    write!(
+        c,
+        "<p>Las entidades públicas con sede en {nombre} firmaron {} en {ANIO} por {}.</p>\
+<p class=\"sub\">Son los contratos registrados en el sistema de contrataciones del Estado (SEACE) de procesos convocados desde {}. Las compras menores no pasan por ese sistema, y no se cuentan los ministerios con sede en Lima aunque compren para {nombre}.</p><!--idx-->",
+        plural(lista.len(), "contrato", "contratos"),
+        soles(total),
+        ANIO - 1,
+    )
+    .unwrap();
+
+    // Cómo se eligió al proveedor.
+    let mut metodos: HashMap<&str, Monto> = HashMap::new();
+    for k in lista {
+        metodos.entry(k.metodo.as_str()).or_default().presupuesto += k.monto;
+    }
+    let mut metodos: Vec<(String, Monto)> = metodos
+        .into_iter()
+        .map(|(m, v)| (if m == "Contratación Directa" { "Contratación directa (sin concurso)".to_string() } else { m.to_string() }, v))
+        .collect();
+    metodos.sort_by(|a, b| b.1.presupuesto.total_cmp(&a.1.presupuesto));
+    if !metodos.is_empty() {
+        write!(
+            c,
+            "<div class=\"carta\" id=\"como\"><h2>¿Cómo se eligió al proveedor?</h2><p class=\"sub\">De cada S/ 100 contratados, cuánto se adjudicó por cada vía.</p>{}{}</div>",
+            partes_de(&metodos, total, 5, |m| ("file-text", m.to_string())),
+            fuente(&[F_CONTRATOS, F_CONSORCIOS])
+        )
+        .unwrap();
+    }
+
+    let empresas = agrupar(lista, |k| (k.proveedor_id.as_str(), k.proveedor.as_str()));
+    if !empresas.is_empty() {
+        c.push_str("<div class=\"carta\" id=\"empresas\"><h2>Las empresas que más contrataron</h2><ul>");
+        for e in empresas.iter().take(10) {
+            c.push_str(&fila_empresa(e, consorcios));
+        }
+        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+    }
+
+    // Empresas que aparecen en varios consorcios ganadores: (nombre, contratos, monto de esos contratos).
+    let mut detras: HashMap<&str, (&str, usize, f64)> = HashMap::new();
+    for k in lista {
+        for m in consorcios.get(k.proveedor_id.trim_start_matches("PE-RUC-")).into_iter().flatten() {
+            let e = detras.entry(m.ruc.as_str()).or_insert((m.nombre.as_str(), 0, 0.0));
+            e.1 += 1;
+            e.2 += k.monto;
+        }
+    }
+    let mut detras: Vec<(&str, (&str, usize, f64))> = detras.into_iter().filter(|(_, v)| v.1 >= 2).collect();
+    detras.sort_by(|a, b| b.1 .2.total_cmp(&a.1 .2));
+    if !detras.is_empty() {
+        c.push_str(
+            "<div class=\"carta\" id=\"consorcios\"><h2>Empresas que están en varios consorcios</h2>\
+<p class=\"sub\">El monto es el total de los contratos de los consorcios donde participa, no la parte que le toca a cada empresa.</p><ul>",
+        );
+        for (ruc, (nombre, n, monto)) in detras.iter().take(10) {
+            let ficha = if es_ruc(ruc) { format!(" <a href=\"{PROVEEDOR}{ruc}\">Ficha oficial del proveedor</a>") } else { String::new() };
+            write!(
+                c,
+                "<li><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div><p class=\"sub\">Participa en {} contratos de consorcios.{ficha}</p></li>",
+                esc(&titulo(&reponer_enie(nombre))),
+                soles(*monto),
+                n,
+            )
+            .unwrap();
+        }
+        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+    }
+
+    let entidades = agrupar(lista, |k| (k.comprador_id.as_str(), k.comprador.as_str()));
+    if !entidades.is_empty() {
+        c.push_str("<div class=\"carta\" id=\"entidades\"><h2>Las entidades que más contrataron</h2><ul>");
+        for e in entidades.iter().take(10) {
+            write!(
+                c,
+                "<li><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div><p class=\"sub\">{} con {}. <a href=\"{ENTIDAD}{}\">Ficha oficial de la entidad</a></p></li>",
+                esc(&titulo(e.nombre)),
+                soles(e.monto),
+                plural(e.contratos, "contrato", "contratos"),
+                plural(e.contrapartes, "proveedor", "proveedores"),
+                esc(e.id),
+            )
+            .unwrap();
+        }
+        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+    }
+
+    let n = MAX_CONTRATOS.min(lista.len());
+    if n > 0 {
+        let lugares = lugares_de(r);
+        write!(
+            c,
+            "<h2 id=\"lista\" style=\"margin-top:2rem\">Los {n} contratos más grandes</h2>\
+<label for=\"q\">Busca por empresa, entidad o descripción</label><input id=\"q\" type=\"search\" autocomplete=\"off\" placeholder=\"Por ejemplo: municipalidad\">\
+<p class=\"sub\" id=\"c\" aria-live=\"polite\"></p><div class=\"carta\"><ul>"
+        )
+        .unwrap();
+        for k in lista.iter().take(n) {
+            let q = sin_tildes(&format!("{} {} {}", k.proveedor, k.comprador, k.descripcion));
+            write!(
+                c,
+                "<li data-q=\"{}\"><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div>\
+{}<p class=\"sub\">Contrató: {}</p><p style=\"margin-top:.4rem\">{}</p>\
+<p class=\"sub\" style=\"margin-top:.4rem\">Firmado el {}. {}. <a href=\"{PROCESO}{}\">Ver el proceso oficial</a></p></li>",
+                esc(&q),
+                esc(&titulo(&reponer_enie(&k.proveedor))),
+                soles(k.monto),
+                integrantes(&k.proveedor_id, consorcios),
+                esc(&titulo(&k.comprador)),
+                // El OECE publica algunas comillas como «¿»: se quitan si no abren una pregunta.
+                esc(&oracion(&if k.descripcion.contains('?') { k.descripcion.clone() } else { k.descripcion.replace('¿', "") }, &lugares)),
+                fecha_larga(&k.firma),
+                esc(&k.metodo),
+                esc(&k.ocid),
+            )
+            .unwrap();
+        }
+        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+    }
+    if r.contratos.otras_monedas > 0 {
+        write!(c, "<p class=\"sub\">No se suman {} en dólares u otra moneda.</p>", plural(r.contratos.otras_monedas, "contrato", "contratos")).unwrap();
+    }
+
+    let c = con_indice(c, &[("como", "Cómo se eligió"), ("empresas", "Empresas"), ("consorcios", "En varios consorcios"), ("entidades", "Entidades"), ("lista", "Los contratos")]);
+    armar(
+        Pagina {
+            titulo: &format!("Contratos de {nombre} en {ANIO}: empresas y entidades"),
+            descripcion: &format!("Qué empresas contratan con las entidades públicas de {nombre}, por cuánto y cómo fueron elegidas."),
+            raiz: "../../",
+            tabs: Some((Tab::Contratos, "../")),
+            cuerpo: &c,
+            guion: FILTRO,
+        },
+        hoy,
+    )
+}

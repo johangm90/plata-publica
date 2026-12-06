@@ -1,0 +1,380 @@
+//! Todo lo que convierte datos del Estado en palabras y cifras legibles.
+
+use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// 10300 -> "10,300" (en el Perú la coma separa los miles).
+pub fn miles(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Montos como se dicen en voz alta: "S/ 8,399 millones", "S/ 4.2 millones", "S/ 350 mil".
+pub fn soles(v: f64) -> String {
+    let a = v.abs();
+    let signo = if v < 0.0 { "−" } else { "" };
+    if a >= 99_500_000.0 {
+        format!("{signo}S/ {} millones", miles((a / 1e6).round() as u64))
+    } else if a >= 1_000_000.0 {
+        let m = format!("{:.1}", a / 1e6);
+        if m == "1.0" {
+            format!("{signo}S/ 1 millón")
+        } else {
+            format!("{signo}S/ {} millones", m.trim_end_matches(".0"))
+        }
+    } else if a >= 1_000.0 {
+        format!("{signo}S/ {} mil", (a / 1e3).round() as u64)
+    } else {
+        format!("{signo}S/ {}", a.round() as u64)
+    }
+}
+
+/// Porcentaje entero de `parte` sobre `total`; 0 si no hay total.
+pub fn pct(parte: f64, total: f64) -> u32 {
+    if total <= 0.0 {
+        0
+    } else {
+        (100.0 * parte / total).round().clamp(0.0, 999.0) as u32
+    }
+}
+
+pub fn sin_tildes(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'á' | 'Á' => 'a',
+            'é' | 'É' => 'e',
+            'í' | 'Í' => 'i',
+            'ó' | 'Ó' => 'o',
+            'ú' | 'Ú' | 'ü' | 'Ü' => 'u',
+            c => c,
+        })
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn mayuscula_inicial(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(p) => p.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
+/// "CERRO COLORADO" -> "Cerro Colorado"; "MARIANO NICOLAS VALCARCEL" -> "Mariano Nicolas Valcarcel".
+pub fn titulo(s: &str) -> String {
+    const MENORES: [&str; 9] = ["de", "del", "la", "las", "el", "los", "y", "en", "a"];
+    s.split_whitespace()
+        .enumerate()
+        .map(|(i, p)| {
+            let l = p.to_lowercase();
+            if es_sigla(p) {
+                p.to_string()
+            } else if i > 0 && MENORES.contains(&l.as_str()) {
+                l
+            } else {
+                mayuscula_inicial(&l)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Los portales de contrataciones publican la «Ñ» como «¿» ("COMPA¿IA"):
+/// se repone cuando está entre letras.
+pub fn reponer_enie(s: &str) -> String {
+    let letras: Vec<char> = s.chars().collect();
+    letras
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let entre_letras = i > 0 && i + 1 < letras.len() && letras[i - 1].is_alphabetic() && letras[i + 1].is_alphabetic();
+            if c == '¿' && entre_letras {
+                'Ñ'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Siglas que deben quedar en mayúsculas dentro de un nombre.
+fn es_sigla(p: &str) -> bool {
+    const SIGLAS: [&str; 16] = [
+        "PSI", "UGEL", "MINSA", "MINEDU", "PRONIED", "ESSALUD", "SEDAPAR", "AUTODEMA", "INIA", "ANA", "UNSA", "COPASA", "SAC", "SA", "EIRL",
+        "SAA",
+    ];
+    // "S.A.C.", "E.I.R.L.": letras sueltas separadas por puntos.
+    if p.contains('.') && p.split('.').all(|parte| parte.chars().count() <= 1) {
+        return true;
+    }
+    let letras: String = p.chars().filter(|c| c.is_alphabetic()).collect();
+    let sin_vocales = letras.len() >= 2 && letras.len() <= 5 && !letras.chars().any(|c| "AEIOUÁÉÍÓÚ".contains(c));
+    let romano = letras.len() >= 2 && letras.chars().all(|c| "IVX".contains(c));
+    sin_vocales || romano || SIGLAS.contains(&letras.as_str())
+}
+
+/// Nombres largos de obras: minúsculas con mayúscula inicial, conservando
+/// códigos ("AR-116", "I.E."), siglas y los nombres de lugar que estén en `lugares`.
+pub fn oracion(s: &str, lugares: &HashSet<String>) -> String {
+    let texto = s
+        .split_whitespace()
+        .map(|p| {
+            let es_codigo = p.chars().any(|c| c.is_ascii_digit()) || (p.contains('.') && p.len() <= 6);
+            if es_codigo || es_sigla(p) {
+                return p.to_string();
+            }
+            let l = p.to_lowercase();
+            let clave: String = sin_tildes(&l).chars().filter(|c| c.is_alphabetic()).collect();
+            if lugares.contains(&clave) {
+                // "(cayma" -> "(Cayma": la mayúscula va en la primera letra, no en el signo.
+                match l.char_indices().find(|(_, c)| c.is_alphabetic()) {
+                    Some((i, _)) => format!("{}{}", &l[..i], mayuscula_inicial(&l[i..])),
+                    None => l,
+                }
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    mayuscula_inicial(&texto)
+}
+
+/// Palabras de nombres de lugar ("CERRO COLORADO" -> cerro, colorado) para `oracion`.
+pub fn palabras_de_lugar<'a>(nombres: impl Iterator<Item = &'a str>) -> HashSet<String> {
+    nombres
+        .flat_map(|n| n.split_whitespace())
+        .map(|p| sin_tildes(p).chars().filter(|c| c.is_alphabetic()).collect::<String>())
+        .filter(|p| p.chars().count() > 3)
+        .collect()
+}
+
+/// "MUNICIPALIDAD DISTRITAL DE CERRO COLORADO" -> "Cerro Colorado".
+pub fn municipalidad(nombre: &str) -> String {
+    let n = nombre.trim();
+    if let Some(r) = n.strip_prefix("MUNICIPALIDAD DISTRITAL DE ") {
+        titulo(r)
+    } else if let Some(r) = n.strip_prefix("MUNICIPALIDAD PROVINCIAL DE ") {
+        format!("{} (provincial)", titulo(r))
+    } else {
+        titulo(n)
+    }
+}
+
+/// Las funciones del presupuesto, dichas como las diría un vecino: (ícono de Lucide, nombre).
+pub fn funcion(nombre: &str) -> (&'static str, String) {
+    let clave = sin_tildes(nombre).to_uppercase();
+    let (icono, amigable) = match clave.as_str() {
+        "EDUCACION" => ("book-open", "Educación"),
+        "SALUD" => ("hospital", "Salud"),
+        "TRANSPORTE" => ("route", "Pistas, carreteras y transporte"),
+        "PLANEAMIENTO, GESTION Y RESERVA DE CONTINGENCIA" => ("landmark", "Administración del Estado"),
+        "PREVISION SOCIAL" => ("hand-coins", "Pensiones"),
+        "ORDEN PUBLICO Y SEGURIDAD" => ("shield", "Seguridad y policía"),
+        "AGROPECUARIA" => ("wheat", "Agricultura y riego"),
+        "JUSTICIA" => ("scale", "Justicia"),
+        "CULTURA Y DEPORTE" => ("trophy", "Cultura y deporte"),
+        "AMBIENTE" => ("recycle", "Limpieza pública y ambiente"),
+        "PROTECCION SOCIAL" => ("hand-heart", "Programas sociales"),
+        "SANEAMIENTO" => ("droplet", "Agua y desagüe"),
+        "VIVIENDA Y DESARROLLO URBANO" => ("house", "Vivienda y desarrollo urbano"),
+        "ENERGIA" => ("zap", "Electricidad y energía"),
+        "DEFENSA Y SEGURIDAD NACIONAL" => ("shield-check", "Defensa"),
+        "DEUDA PUBLICA" => ("credit-card", "Pago de deudas"),
+        "MINERIA" => ("pickaxe", "Minería"),
+        "COMUNICACIONES" => ("wifi", "Internet y comunicaciones"),
+        "TURISMO" => ("compass", "Turismo"),
+        "COMERCIO" => ("shopping-cart", "Comercio"),
+        "TRABAJO" => ("hard-hat", "Trabajo"),
+        "PESCA" => ("fish", "Pesca"),
+        "INDUSTRIA" => ("factory", "Industria"),
+        "RELACIONES EXTERIORES" => ("globe", "Relaciones exteriores"),
+        "LEGISLATIVA" => ("scroll-text", "Congreso"),
+        _ => return ("circle-dot", titulo(nombre)),
+    };
+    (icono, amigable.to_string())
+}
+
+/// Tipos de gasto (genérica del MEF) en palabras comunes: (ícono, nombre).
+pub fn tipo_de_gasto(nombre: &str) -> (&'static str, String) {
+    let (icono, amigable) = match sin_tildes(nombre).to_uppercase().as_str() {
+        "ADQUISICION DE ACTIVOS NO FINANCIEROS" => ("construction", "Obras y equipamiento"),
+        "PERSONAL Y OBLIGACIONES SOCIALES" => ("users", "Sueldos del personal"),
+        "BIENES Y SERVICIOS" => ("shopping-cart", "Compras y servicios"),
+        "PENSIONES Y OTRAS PRESTACIONES SOCIALES" => ("hand-coins", "Pensiones y ayudas sociales"),
+        "SERVICIO DE LA DEUDA PUBLICA" => ("credit-card", "Pago de deudas"),
+        "DONACIONES Y TRANSFERENCIAS" => ("arrow-left-right", "Transferencias a otras entidades"),
+        "ADQUISICION DE ACTIVOS FINANCIEROS" => ("piggy-bank", "Inversiones financieras"),
+        "OTROS GASTOS" => ("ellipsis", "Otros gastos"),
+        _ => return ("circle-dot", titulo(nombre)),
+    };
+    (icono, amigable.to_string())
+}
+
+/// Origen de la plata (rubro del MEF) en palabras comunes: (ícono, nombre).
+pub fn fuente_de_plata(nombre: &str) -> (&'static str, String) {
+    let (icono, amigable) = match sin_tildes(nombre).to_uppercase().as_str() {
+        "RECURSOS ORDINARIOS" => ("receipt", "Impuestos de todo el país"),
+        "CANON Y SOBRECANON, REGALIAS, RENTA DE ADUANAS Y PARTICIPACIONES" => ("pickaxe", "Canon, regalías y aduanas"),
+        "RECURSOS POR OPERACIONES OFICIALES DE CREDITO" => ("landmark", "Préstamos"),
+        "RECURSOS DIRECTAMENTE RECAUDADOS" => ("store", "Cobros propios (tasas y multas)"),
+        "CONTRIBUCIONES A FONDOS" => ("piggy-bank", "Aportes para pensiones y salud"),
+        "FONDO DE COMPENSACION MUNICIPAL" => ("building-2", "Foncomun (reparto a municipios)"),
+        "FONDO DE COMPENSACION REGIONAL - FONCOR" => ("globe", "Foncor (reparto a regiones)"),
+        "IMPUESTOS MUNICIPALES" => ("house", "Impuestos municipales"),
+        "DONACIONES Y TRANSFERENCIAS" => ("gift", "Donaciones y transferencias"),
+        _ => return ("circle-dot", titulo(nombre)),
+    };
+    (icono, amigable.to_string())
+}
+
+/// Monto con todos sus dígitos, para cifras por persona: "S/ 6,217".
+pub fn soles_exactos(v: f64) -> String {
+    format!("S/ {}", miles(v.round().max(0.0) as u64))
+}
+
+/// "1.7 millones" o "50,632", para contar personas.
+pub fn personas(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1} millones", n as f64 / 1e6)
+    } else {
+        miles(n)
+    }
+}
+
+/// Monto partido para una ficha pequeña: ("S/ 10,300", "millones").
+pub fn soles_partes(v: f64) -> (String, &'static str) {
+    let s = soles(v);
+    for unidad in ["millones", "millón", "mil"] {
+        if let Some(n) = s.strip_suffix(unidad) {
+            return (n.trim_end().to_string(), unidad);
+        }
+    }
+    (s, "soles")
+}
+
+/// Cómo va el gasto comparado con el tiempo del año que ya pasó:
+/// (clase CSS, ícono, etiqueta). El ícono cambia de forma para no depender del color.
+pub fn ritmo(gastado_pct: u32, anio_pct: u32) -> (&'static str, &'static str, &'static str) {
+    let atraso = anio_pct as i64 - gastado_pct as i64;
+    if atraso <= 10 {
+        ("bien", "trending-up", "Va bien")
+    } else if atraso <= 25 {
+        ("reg", "minus", "Va regular")
+    } else {
+        ("lento", "trending-down", "Va lento")
+    }
+}
+
+const MESES: [&str; 12] = [
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+    "diciembre",
+];
+
+pub fn mes(n: usize) -> &'static str {
+    MESES.get(n.wrapping_sub(1)).copied().unwrap_or("")
+}
+
+/// Fecha "2026-12-05" partida en (año, mes, día).
+pub fn partes(fecha: &str) -> Option<(i64, usize, i64)> {
+    let mut p = fecha.get(..10)?.split('-');
+    Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+}
+
+/// "2026-12-05" -> "5 de diciembre de 2026".
+pub fn fecha_larga(fecha: &str) -> String {
+    match partes(fecha) {
+        Some((a, m, d)) => format!("{d} de {} de {a}", mes(m)),
+        None => fecha.to_string(),
+    }
+}
+
+/// "2036-12-30 00:00:00" -> "diciembre de 2036".
+pub fn mes_y_anio(fecha: &str) -> Option<String> {
+    let (a, m, _) = partes(fecha)?;
+    Some(format!("{} de {a}", mes(m)))
+}
+
+fn bisiesto(a: i64) -> bool {
+    (a % 4 == 0 && a % 100 != 0) || a % 400 == 0
+}
+
+/// Día del año (1..=366) y total de días de ese año.
+pub fn dia_del_anio(fecha: &str) -> Option<(i64, i64)> {
+    let (a, m, d) = partes(fecha)?;
+    let dias = [31, if bisiesto(a) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let antes: i64 = dias.iter().take(m.checked_sub(1)?).sum();
+    Some((antes + d, if bisiesto(a) { 366 } else { 365 }))
+}
+
+/// Fecha de hoy en Lima (UTC−5), sin dependencias.
+pub fn hoy_en_lima() -> String {
+    let seg = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) - 5 * 3600;
+    // Algoritmo de fecha civil de Howard Hinnant.
+    let z = seg.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let a = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{a:04}-{m:02}-{d:02}")
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn montos() {
+        assert_eq!(soles(10_300_001_107.0), "S/ 10,300 millones");
+        assert_eq!(soles(8_400_000.0), "S/ 8.4 millones");
+        assert_eq!(soles(1_000_000.0), "S/ 1 millón");
+        assert_eq!(soles(3_000_000.0), "S/ 3 millones");
+        assert_eq!(soles(350_400.0), "S/ 350 mil");
+        assert_eq!(soles(950.0), "S/ 950");
+    }
+
+    #[test]
+    fn nombres() {
+        assert_eq!(municipalidad("MUNICIPALIDAD DISTRITAL DE CERRO COLORADO"), "Cerro Colorado");
+        assert_eq!(municipalidad("MUNICIPALIDAD PROVINCIAL DE AREQUIPA"), "Arequipa (provincial)");
+        assert_eq!(funcion("EDUCACIÓN").1, "Educación");
+        assert_eq!(funcion("ALGO NUEVO").1, "Algo Nuevo");
+        assert_eq!(soles_partes(10_300_000_000.0), ("S/ 10,300".to_string(), "millones"));
+        assert_eq!(soles_exactos(6217.4), "S/ 6,217");
+        assert_eq!(personas(1_656_746), "1.7 millones");
+        assert_eq!(tipo_de_gasto("BIENES Y SERVICIOS").1, "Compras y servicios");
+        assert_eq!(fuente_de_plata("RECURSOS ORDINARIOS").0, "receipt");
+        assert_eq!(ritmo(82, 93).0, "reg");
+        assert_eq!(ritmo(60, 93).0, "lento");
+        assert_eq!(ritmo(90, 93).0, "bien");
+        let lugares = palabras_de_lugar(["AREQUIPA", "MAJES"].into_iter());
+        assert_eq!(oracion("MEJORAMIENTO DE LA VIA AR-116 I.E. (AREQUIPA)", &lugares), "Mejoramiento de la via AR-116 I.E. (Arequipa)");
+        assert_eq!(oracion("MAJES SIGUAS - II ETAPA", &lugares), "Majes siguas - II etapa");
+        assert_eq!(titulo("AKROS CONSTRUCCIONES S.R.L."), "Akros Construcciones S.R.L.");
+        assert_eq!(titulo("MEDICAL CHANNEL S.A.C."), "Medical Channel S.A.C.");
+        assert_eq!(reponer_enie("COMPA¿IA LIMITADA ¿QUE?"), "COMPAÑIA LIMITADA ¿QUE?");
+        assert_eq!(titulo("MINISTERIO DE TRANSPORTES Y COMUNICACIONES - MTC"), "Ministerio de Transportes y Comunicaciones - MTC");
+    }
+
+    #[test]
+    fn fechas() {
+        assert_eq!(fecha_larga("2026-12-05"), "5 de diciembre de 2026");
+        assert_eq!(dia_del_anio("2026-12-05"), Some((339, 365)));
+        assert_eq!(mes_y_anio("2036-12-30 00:00:00").as_deref(), Some("diciembre de 2036"));
+    }
+}
