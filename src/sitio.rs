@@ -751,8 +751,11 @@ fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Ve
     if let Some((a, _, _)) = partes(&o.inicio) {
         if o.inicio.get(..10).is_some_and(|d| d > hoy.fecha) {
             datos.push(format!("Todavía no empieza: su inicio está programado para {}", mes_y_anio(&o.inicio).unwrap_or_else(|| a.to_string())));
-        } else {
+        } else if o.avance_fisico.is_some_and(|v| v > 0.0) {
             datos.push(format!("Empezó en {a}"));
+        } else {
+            // Sin avance físico declarado no se puede afirmar que la obra arrancó.
+            datos.push(format!("Inicio declarado: {a}, pero la entidad no reporta avance de obra"));
         }
     }
     if let Some(f) = mes_y_anio(&o.fin) {
