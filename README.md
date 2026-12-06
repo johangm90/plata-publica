@@ -107,3 +107,8 @@ contratos muestra de qué día son sus datos.
 - Los datos del MEF vienen en mayúsculas y a menudo sin tildes; los nombres se
   arreglan de forma aproximada (`src/texto.rs`).
 - Ícono PNG para instalar la app en iPhone.
+
+## Licencia
+
+El código es MIT (ver `LICENSE`). Las piezas de terceros conservan su propia
+licencia; el contorno del mapa (`static/mapa.txt`) es MPL-2.0.
