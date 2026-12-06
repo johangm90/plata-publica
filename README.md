@@ -92,6 +92,8 @@ llevar su enlace.
   guarda `control-<año>.txt` y cada noche se piden solo los últimos días. El
   buscador también entrega nombres y DNI de funcionarios: no se guardan ni se
   publican, solo cuántos son. `plata control` actualiza solo esta fuente.
+  El portal no responde a los servidores de GitHub: se actualiza a mano con
+  `plata control` y `scripts/subir-contratos.sh`, igual que los contratos.
 - **Buscador** en la portada: `buscar.txt` (regiones, provincias, municipalidades,
   las obras y empresas que aparecen en las listas) se descarga al tocar la caja;
   la lógica está en `static/buscar.js`.

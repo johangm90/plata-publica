@@ -166,7 +166,8 @@ pub fn bajar(dir: &Path, anio: u16, hoy: &str, agente: &ureq::Agent) -> Result<(
             let (lote, paginas) = loop {
                 match pedir(agente, &ini, &fin, pagina) {
                     Ok(r) => break r,
-                    Err(e) if intento >= 4 => {
+                    // Si ni la primera consulta responde, el portal no acepta esta conexión: no se insiste.
+                    Err(e) if intento >= 4 || (m == m_ini && pagina == 1) => {
                         fallo = Some(e.context(format!("al pedir los informes de control del {ini} al {fin}, página {pagina}")));
                         break 'meses;
                     }

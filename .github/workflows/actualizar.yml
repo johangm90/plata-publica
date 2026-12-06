@@ -37,8 +37,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
       # Resumen de cada año (presupuesto y gasto por mes): es lo que permite comparar
-      # con el año pasado sin volver a bajar su archivo completo. Ahí también se
-      # guardan los informes de control ya bajados, para pedir solo los nuevos.
+      # con el año pasado sin volver a bajar su archivo completo. Ahí también está
+      # la copia de los informes de control (scripts/subir-contratos.sh): la
+      # Contraloría no responde a los servidores de GitHub.
       - name: Traer los resúmenes de años anteriores
         run: gh release download datos-resumen --dir data/raw/nacional --clobber || echo "todavía no hay resúmenes guardados"
         env:
@@ -49,7 +50,7 @@ jobs:
       - name: Generar el sitio
         run: ./target/release/plata generar
       - name: Guardar los resúmenes
-        run: gh release upload datos-resumen data/raw/nacional/resumen-*.txt data/raw/nacional/control-*.txt --clobber
+        run: gh release upload datos-resumen data/raw/nacional/resumen-*.txt --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
