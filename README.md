@@ -90,7 +90,7 @@ El sitio se aloja en Cloudflare Pages (decisión del 6 de diciembre de 2026):
 
 ```sh
 npx wrangler login                                        # una sola vez
-npx wrangler pages deploy dist --project-name plata-publica
+npx wrangler pages deploy dist --project-name platapublica
 ```
 
 ### Actualización diaria

@@ -19,7 +19,7 @@ use std::{
 
 const NOMBRE: &str = "Plata Pública";
 /// Dirección pública del sitio: hace falta completa para la vista previa al compartir.
-const SITIO: &str = "https://plata-publica.pages.dev/";
+const SITIO: &str = "https://platapublica.pages.dev/";
 const CSS: &str = include_str!("../static/estilo.css");
 const FILTRO: &str = include_str!("../static/filtro.js");
 /// Contorno de cada departamento: "ancho alto" y luego "código|x|y|trazo".
