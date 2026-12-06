@@ -87,3 +87,7 @@ select{width:100%;font:inherit;font-weight:650;color:inherit;padding:.8rem .9rem
 .t b:has(>.ic){display:flex}
 .t b>.ic{margin-top:.2em}
 .dato{font-family:B,system-ui,sans-serif;font-size:1.5rem;line-height:1.1}
+.ops{display:flex;gap:.4rem;overflow-x:auto;margin:.7rem -1.05rem .2rem;padding:0 1.05rem .2rem;scrollbar-width:none}
+.ops::-webkit-scrollbar{display:none}
+.ops button{flex:none;font:inherit;font-size:.88rem;font-weight:650;padding:.45rem .85rem;border-radius:99px;border:1px solid var(--linea);background:var(--fondo);color:var(--tinta);cursor:pointer}
+.ops [aria-pressed=true]{background:var(--verde);color:var(--carta);border-color:var(--verde)}

@@ -25,6 +25,7 @@ const MAPA: &str = include_str!("../static/mapa.txt");
 const ICONOS: &str = include_str!("../static/iconos.txt");
 /// Población proyectada a 2026 por el INEI: "ubigeo|habitantes" (departamentos, provincias y distritos).
 /// Indicadores del INEI por departamento (ver scripts/indicadores.py).
+const MAPA_JS: &str = include_str!("../static/mapa.js");
 const INDICADORES: &str = include_str!("../static/indicadores.txt");
 const POBLACION: &str = include_str!("../static/poblacion.txt");
 
@@ -462,23 +463,75 @@ fn mapa(orden: &[&Region]) -> String {
         let (p, t) = (r.pct(), tramo(r.pct()));
         write!(
             formas,
-            "<a href=\"{}/\" aria-label=\"{}: gastó {p}%\"><path fill=\"var(--m{})\" d=\"{trazo}\"/></a>",
+            "<a href=\"{}/\" data-c=\"{codigo}\" data-n=\"{}\" aria-label=\"{}: gastó {p}%\"><path fill=\"var(--m{})\" d=\"{trazo}\"/></a>",
             r.depto.slug,
+            r.depto.nombre,
             r.depto.nombre,
             t + 1
         )
         .unwrap();
         if !SIN_ETIQUETA.contains(&codigo) {
             let clase = if t >= 3 { " class=\"osc\"" } else { "" };
-            write!(cifras, "<text{clase} x=\"{x}\" y=\"{y}\" dy=\"3\">{p}</text>").unwrap();
+            write!(cifras, "<text{clase} data-c=\"{codigo}\" x=\"{x}\" y=\"{y}\" dy=\"3\">{p}</text>").unwrap();
         }
     }
     let mut h = format!("<svg class=\"mapa\" viewBox=\"-2 -2 {} {}\" role=\"group\" aria-label=\"Mapa del Perú por regiones\">{formas}{cifras}</svg><div class=\"esc\" aria-hidden=\"true\">", ancho.parse::<u32>().unwrap_or(300) + 4, alto.parse::<u32>().unwrap_or(440) + 4);
     for i in 1..=5 {
         write!(h, "<i style=\"background:var(--m{i})\"></i>").unwrap();
     }
-    write!(h, "</div><div class=\"esc-t\"><span>Gastó menos ({min}%)</span><span>Gastó más ({max}%)</span></div>").unwrap();
+    write!(h, "</div><div class=\"esc-t\"><span id=\"e0\">Gastó menos ({min}%)</span><span id=\"e1\">Gastó más ({max}%)</span></div>\
+<div id=\"mn\" hidden><details><summary>Ver la lista, de mejor a peor</summary><ol id=\"ml\"></ol></details>\
+<p class=\"fuente\">Fuente: <a id=\"mu\" href=\"https://www.inei.gob.pe/estadisticas/indice-tematico/\">INEI, cuadro oficial (Excel)</a>. Toca una región para ver todos sus resultados.</p></div>").unwrap();
     h
+}
+
+/// Botones para cambiar lo que pinta el mapa, y los datos de cada opción para el guion.
+fn datos_mapa(orden: &[&Region]) -> (String, String) {
+    const CORTOS: [(&str, &str); 6] =
+        [("anemia", "Anemia"), ("desnutricion", "Desnutrición"), ("agua", "Agua"), ("luz", "Luz"), ("internet", "Internet"), ("analfabetismo", "Leer y escribir")];
+    let mut botones = String::from("<div class=\"ops\" id=\"mo\" role=\"group\" aria-label=\"Qué mostrar en el mapa\" hidden><button aria-pressed=\"true\" data-k=\"gasto\">Gasto</button>");
+    let gasto: Vec<String> = orden.iter().map(|r| format!("\"{}\":{}", r.depto.codigo, r.pct())).collect();
+    let mut datos = format!(
+        "gasto:{{m:1,h:\"Cuánto gastó cada región\",s:\"El número es cuánto gastó de cada S/ 100 que tiene este año. Lima se cuenta sin los ministerios.\",v:{{{}}}}}",
+        gasto.join(",")
+    );
+    for cab in INDICADORES.lines().filter_map(|l| l.strip_prefix('#')) {
+        let campos: Vec<&str> = cab.split('|').collect();
+        let [id, nombre, mejor, _, cuadro, _] = campos[..] else { continue };
+        let Some((_, corto)) = CORTOS.iter().find(|(i, _)| *i == id) else { continue };
+        let (nombre, detalle) = nombre.split_once(';').unwrap_or((nombre, ""));
+        let mut valores = Vec::new();
+        let (mut anio, mut pais) = (0, 0.0);
+        for l in INDICADORES.lines() {
+            let c: Vec<&str> = l.split('|').collect();
+            let [i, ambito, serie] = c[..] else { continue };
+            let Some((a, v, _)) = ultimo(serie) else { continue };
+            if i != id {
+                continue;
+            }
+            match ambito {
+                "00" => (anio, pais) = (a, v),
+                // El mapa tiene una sola forma para Lima: lleva el dato de Lima Metropolitana.
+                "15M" => valores.push(format!("\"15\":{v}")),
+                _ => valores.push(format!("\"{ambito}\":{v}")),
+            }
+        }
+        // Sin el dato de cada región del mapa no se ofrece la opción.
+        if orden.iter().any(|r| !valores.iter().any(|v| v.starts_with(&format!("\"{}\"", r.depto.codigo)))) {
+            continue;
+        }
+        write!(botones, "<button aria-pressed=\"false\" data-k=\"{id}\">{corto}</button>").unwrap();
+        write!(
+            datos,
+            ",{id}:{{m:{},h:\"{nombre}\",s:\"{}Porcentaje en cada región, dato de {anio}. En todo el Perú: {pais:.1}%. El verde más oscuro es la mejor situación. En Lima se muestra Lima Metropolitana.\",u:\"{cuadro}\",v:{{{}}}}}",
+            (mejor == "+") as u8,
+            if detalle.is_empty() { String::new() } else { format!("{detalle}. ") },
+            valores.join(",")
+        )
+        .unwrap();
+    }
+    botones.push_str("</div>");
+    (botones, datos)
 }
 
 // ---------------------------------------------------------------- páginas
@@ -491,7 +544,9 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
     for r in alfabetico {
         write!(c, "<option value=\"{}/\">{}</option>", r.depto.slug, r.depto.nombre).unwrap();
     }
-    c.push_str("</select></div><div class=\"carta\"><h2>Cuánto gastó cada región</h2><p class=\"sub\">El número es cuánto gastó de cada S/ 100 que tiene este año. Lima se cuenta sin los ministerios.</p>");
+    c.push_str("</select></div><div class=\"carta\"><h2 id=\"mt\">Cuánto gastó cada región</h2><p class=\"sub\" id=\"ms\">El número es cuánto gastó de cada S/ 100 que tiene este año. Lima se cuenta sin los ministerios.</p>");
+    let (opciones, datos) = datos_mapa(orden);
+    c.push_str(&opciones);
     c.push_str(&mapa(orden));
     write!(
         c,
@@ -527,7 +582,7 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
             raiz: "./",
             tabs: None,
             cuerpo: &c,
-            guion: "document.getElementById('r').onchange=e=>{if(e.target.value)location.href=e.target.value}",
+            guion: &format!("document.getElementById('r').onchange=e=>{{if(e.target.value)location.href=e.target.value}};const D={{{datos}}};{MAPA_JS}"),
         },
         hoy,
     )
