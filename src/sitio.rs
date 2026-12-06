@@ -746,8 +746,14 @@ fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Ve
     if o.beneficiarios > 0 {
         datos.push(format!("Según el proyecto, beneficia a {} personas", miles(o.beneficiarios)));
     }
+    // La fecha de inicio la declara la entidad y puede ser una estimación a futuro:
+    // si todavía no llega, la obra no ha empezado aunque ya tenga pagos (estudios, expediente).
     if let Some((a, _, _)) = partes(&o.inicio) {
-        datos.push(format!("Empezó en {a}"));
+        if o.inicio.get(..10).is_some_and(|d| d > hoy.fecha) {
+            datos.push(format!("Todavía no empieza: su inicio está programado para {}", mes_y_anio(&o.inicio).unwrap_or_else(|| a.to_string())));
+        } else {
+            datos.push(format!("Empezó en {a}"));
+        }
     }
     if let Some(f) = mes_y_anio(&o.fin) {
         datos.push(format!("Fin programado: {f}"));
