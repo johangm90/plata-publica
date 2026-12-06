@@ -86,3 +86,4 @@ select{width:100%;font:inherit;font-weight:650;color:inherit;padding:.8rem .9rem
 .mas summary{font-size:.92rem;font-weight:500;color:var(--verde);margin-top:.3rem}
 .t b:has(>.ic){display:flex}
 .t b>.ic{margin-top:.2em}
+.dato{font-family:B,system-ui,sans-serif;font-size:1.5rem;line-height:1.1}

@@ -53,6 +53,11 @@ llevar su enlace.
   Excel por año con los integrantes de cada consorcio adjudicado. El código
   del consorcio coincide con el identificador del proveedor en los contratos.
 
+- **Resultados**: series por departamento del «Índice temático» del INEI
+  (anemia, desnutrición crónica, agua, luz, internet y analfabetismo).
+  `scripts/indicadores.py` las convierte en `static/indicadores.txt`; el INEI
+  las actualiza una vez al año, así que el archivo se regenera a mano.
+
 ## Verificación contra la Consulta Amigable
 
 El 6 de diciembre de 2026 se compararon el total nacional y las 25 regiones

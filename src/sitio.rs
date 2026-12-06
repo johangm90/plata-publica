@@ -24,6 +24,8 @@ const MAPA: &str = include_str!("../static/mapa.txt");
 /// Íconos de Lucide (licencia ISC): "nombre|contenido del svg". Solo viajan los que la página usa.
 const ICONOS: &str = include_str!("../static/iconos.txt");
 /// Población proyectada a 2026 por el INEI: "ubigeo|habitantes" (departamentos, provincias y distritos).
+/// Indicadores del INEI por departamento (ver scripts/indicadores.py).
+const INDICADORES: &str = include_str!("../static/indicadores.txt");
 const POBLACION: &str = include_str!("../static/poblacion.txt");
 
 // Páginas oficiales de donde sale cada dato.
@@ -625,6 +627,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         c.push_str(&fila(&format!("{}Todo lo demás", icono("ellipsis")), &resto, "", None));
     }
     write!(c, "</ul>{}</div>", fuente(&[F_GASTO])).unwrap();
+    c.push_str(&resultados(r));
 
     write!(
         c,
@@ -688,7 +691,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         write!(c, "</ul><a class=\"boton\" href=\"contratos/\">Ver los contratos de {nombre}</a>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
 
-    let c = con_indice(c, &[("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
+    let c = con_indice(c, &[("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
     armar(
         Pagina {
             titulo: &format!("{nombre}: cuánto tiene y cuánto ha gastado en {ANIO}"),
@@ -778,6 +781,105 @@ fn pagina_obras(r: &Region, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy)
             guion: FILTRO,
         },
         hoy,
+    )
+}
+
+/// Último dato de una serie "2019:29.6,2024:32.2r": (año, valor, es referencial).
+fn ultimo(serie: &str) -> Option<(u32, f64, bool)> {
+    punto(serie.rsplit(',').next()?)
+}
+
+fn punto(p: &str) -> Option<(u32, f64, bool)> {
+    let (anio, v) = p.split_once(':')?;
+    Some((anio.parse().ok()?, v.trim_end_matches('r').parse().ok()?, v.ends_with('r')))
+}
+
+/// El dato de unos cinco años antes del último (el más cercano que exista, mínimo tres años atrás).
+fn antes(serie: &str, anio: u32) -> Option<(u32, f64, bool)> {
+    let puntos: Vec<_> = serie.split(',').filter_map(punto).filter(|p| p.0 + 3 <= anio).collect();
+    puntos.into_iter().min_by_key(|p| (p.0 as i64 - (anio as i64 - 5)).abs())
+}
+
+/// Resultados que mide el INEI en la región, junto a la plata del rubro relacionado.
+fn resultados(r: &Region) -> String {
+    let codigo = r.depto.codigo;
+    // En Lima el INEI mide por separado Lima Metropolitana y el resto del departamento.
+    let ambitos: Vec<(String, &str)> = if es_lima(r) {
+        vec![("15M".into(), "Lima Metropolitana"), ("15R".into(), "Lima Provincias")]
+    } else {
+        vec![(codigo.to_string(), "")]
+    };
+    let habitantes = habitantes(&format!("{codigo}0000")).unwrap_or(0);
+    let serie = |id: &str, ambito: &str| {
+        let inicio = format!("{id}|{ambito}|");
+        INDICADORES.lines().find_map(|l| l.strip_prefix(inicio.as_str()))
+    };
+    let mut filas = String::new();
+    for cab in INDICADORES.lines().filter_map(|l| l.strip_prefix('#')) {
+        let campos: Vec<&str> = cab.split('|').collect();
+        let [id, titulo_ind, mejor, funcion_mef, cuadro, _pagina] = campos[..] else { continue };
+        let Some((_, pais, _)) = serie(id, "00").and_then(ultimo) else { continue };
+        let (ic, rubro) = funcion(funcion_mef);
+        let (titulo_ind, detalle) = titulo_ind.split_once(';').unwrap_or((titulo_ind, ""));
+        let mut cuerpo = String::new();
+        for (ambito, etiqueta) in &ambitos {
+            let Some(s) = serie(id, ambito) else { continue };
+            let Some((anio, v, referencial)) = ultimo(s) else { continue };
+            // Mejor o peor que el país, según si en este indicador conviene más o menos.
+            let ventaja = if mejor == "+" { v - pais } else { pais - v };
+            let (clase, ic_chip, texto) = if ventaja > 1.0 {
+                ("bien", "trending-up", "Mejor que el Perú")
+            } else if ventaja < -1.0 {
+                ("lento", "trending-down", "Peor que el Perú")
+            } else {
+                ("reg", "minus", "Como el Perú")
+            };
+            if !etiqueta.is_empty() {
+                write!(cuerpo, "<p class=\"sub\" style=\"margin-top:.5rem\">{etiqueta}</p>").unwrap();
+            }
+            write!(
+                cuerpo,
+                "<div class=\"t\"><span class=\"n dato\">{v:.1}%</span><span class=\"chip {clase}\">{}{texto}</span></div>{}",
+                icono(ic_chip),
+                barra(v.round() as u32)
+            )
+            .unwrap();
+            let mut nota = format!("{}Dato de {anio}. En todo el Perú: {pais:.1}%.", if detalle.is_empty() { String::new() } else { format!("{detalle}. ") });
+            if let Some((a0, v0, _)) = antes(s, anio) {
+                let cambio = if mejor == "+" { v - v0 } else { v0 - v };
+                let como = if cambio > 1.0 { "mejoró" } else if cambio < -1.0 { "empeoró" } else { "casi no cambió" };
+                write!(nota, " En {a0} era {v0:.1}%: {como}.").unwrap();
+            }
+            if referencial {
+                nota.push_str(" El INEI advierte que este dato es poco preciso.");
+            }
+            write!(cuerpo, "<p class=\"sub\">{nota}</p>").unwrap();
+        }
+        if cuerpo.is_empty() {
+            continue;
+        }
+        // La plata del rubro relacionado, por persona.
+        let plata = r.gasto.funciones.iter().find(|(f, _)| f == funcion_mef).map(|(_, m)| m.presupuesto).unwrap_or(0.0);
+        // En Lima ese presupuesto incluye el de los ministerios para todo el país: no se muestra.
+        if plata > 0.0 && habitantes > 0 && !es_lima(r) {
+            write!(
+                cuerpo,
+                "<p class=\"sub\">Presupuesto {ANIO} para {}: {} por persona.</p>",
+                rubro.to_lowercase(),
+                soles_exactos(plata / habitantes as f64)
+            )
+            .unwrap();
+        }
+        write!(filas, "<li><div class=\"t\"><b>{}{}</b></div>{cuerpo}<p class=\"sub\"><a href=\"{cuadro}\">Cuadro oficial del INEI (Excel)</a></p></li>", icono(ic), esc(titulo_ind)).unwrap();
+    }
+    if filas.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<div class=\"carta\" id=\"resultados\"><h2>¿Y qué resultados se ven?</h2>\
+<p class=\"sub\">Lo que el INEI mide en la gente de {}. Los datos salen de encuestas y llegan con uno o dos años de retraso; la plata de este año no explica el resultado de ayer, pero ayuda a hacer preguntas.</p><ul>{filas}</ul>{}</div>",
+        r.depto.nombre,
+        fuente(&[("INEI, índice temático de estadísticas", "https://www.inei.gob.pe/estadisticas/indice-tematico/"), F_GASTO, F_POBLACION])
     )
 }
 
