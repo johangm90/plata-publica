@@ -540,9 +540,41 @@ fn minusculas(s: &str) -> String {
 
 const F_PARALIZADAS: (&str, &str) = ("Contraloría, informes de obras paralizadas", crate::paralizadas::COLECCION);
 
+/// Los nombres de la Contraloría son larguísimos: se quita el código SNIP del final
+/// y se corta en unas tres líneas; el nombre completo está en la ficha oficial.
+fn nombre_breve(s: &str, maximo: usize) -> String {
+    let bajo = s.to_lowercase();
+    let fin = ["código snip", "codigo snip", "snip n", "snip:"].iter().filter_map(|m| bajo.rfind(m)).min().filter(|i| *i > 30 && s.is_char_boundary(*i)).unwrap_or(s.len());
+    // "…del distrito de X de la provincia de Y del departamento de Z": el lugar ya va en la línea de abajo.
+    let fin = ["del distrito de", "en el distrito de", "distrito de"]
+        .iter()
+        .filter_map(|m| bajo[..fin].rfind(m))
+        .min()
+        .filter(|i| *i > 30 && s.is_char_boundary(*i) && bajo[*i..fin].contains("provincia"))
+        .unwrap_or(fin);
+    // Sin signos ni preposiciones colgando al final: "…riesgo de desastres de".
+    let mut limpio = s[..fin].trim_end_matches(|c: char| c.is_whitespace() || "-,.(".contains(c));
+    while let Some((antes, ultima)) = limpio.rsplit_once(' ') {
+        if !["de", "del", "en", "el", "la", "los", "las", "y", "a"].contains(&ultima.to_lowercase().as_str()) {
+            break;
+        }
+        limpio = antes.trim_end_matches(|c: char| c.is_whitespace() || "-,.(".contains(c));
+    }
+    if limpio.chars().count() <= maximo {
+        return limpio.to_string();
+    }
+    let corte: String = limpio.chars().take(maximo).collect();
+    let corte = corte.rsplit_once(' ').map_or(corte.as_str(), |(a, _)| a);
+    format!("{}…", corte.trim_end_matches(|c: char| "-,.(:".contains(c) || c.is_whitespace()))
+}
+
 fn fila_paralizada(p: &Paralizada, lugares: &HashSet<String>) -> String {
     let avance = p.avance.round() as u32;
     let mut datos = Vec::new();
+    // Hay costos de S/ 1 o S/ 2 que son errores de registro.
+    if p.costo >= 1000.0 {
+        datos.push(format!("Costo: {}", soles(p.costo)));
+    }
     if !p.causa.is_empty() && p.causa != "OTROS" {
         datos.push(format!("Causa: {}", minusculas(&p.causa)));
     }
@@ -552,13 +584,12 @@ fn fila_paralizada(p: &Paralizada, lugares: &HashSet<String>) -> String {
     let ficha = if p.cui.is_empty() { String::new() } else { format!(" <a href=\"https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={c}&amp;tipo=2\">Ficha oficial {c}</a>", c = esc(&p.cui)) };
     format!(
         "<li><b>{}</b><p class=\"sub\">{}. {}, provincia de {}</p><div class=\"t\" style=\"margin-top:.5rem\"><span>Avance de la obra</span><span class=\"n\">{avance}%</span></div>\
-<div class=\"b fis\"><i style=\"width:{avance}%\"></i></div><p class=\"sub\">Costo: {}. {}.{ficha}</p></li>",
-        esc(&oracion(&p.nombre, lugares)),
+<div class=\"b fis\"><i style=\"width:{avance}%\"></i></div><p class=\"sub\">{}{ficha}</p></li>",
+        esc(&nombre_breve(&oracion(&p.nombre, lugares), 110)),
         esc(&titulo(&p.entidad)),
         esc(&nombre_propio(&p.distrito)),
         esc(&nombre_propio(&p.provincia)),
-        soles(p.costo),
-        datos.join(". "),
+        datos.iter().map(|d| format!("{d}. ")).collect::<String>().trim_end(),
     )
 }
 
@@ -638,7 +669,7 @@ fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Ve
     } else {
         String::new()
     };
-    let mut h = format!("<li{attr}><b>{}</b><p class=\"sub\">{}", esc(&oracion(&o.nombre, lugares)), esc(&titulo(&o.entidad)));
+    let mut h = format!("<li{attr}><b>{}</b><p class=\"sub\">{}", esc(&nombre_breve(&oracion(&o.nombre, lugares), 160)), esc(&titulo(&o.entidad)));
     if !lugar.is_empty() {
         write!(h, ". {}", esc(&lugar)).unwrap();
     }
@@ -1284,7 +1315,7 @@ fn fila_inhabilitado(i: &Inhabilitado) -> String {
         write!(h, "<div class=\"fila-chip\"><span class=\"chip lento\">{}Firma dentro de la inhabilitación</span></div><p class=\"sub\">{} por {} con fecha de firma dentro del periodo de inhabilitación, según el listado: {}.</p>", icono("circle-dot"), plural(i.durante.len(), "contrato", "contratos"), soles(monto(&i.durante)), enlaces(&i.durante)).unwrap();
     }
     if !i.antes.is_empty() {
-        write!(h, "<div class=\"fila-chip\"><span class=\"chip reg\">{}Inhabilitado después de firmar</span></div><p class=\"sub\">{} por {} firmados antes de la sanción: {}.</p>", icono("circle-dot"), plural(i.antes.len(), "contrato", "contratos"), soles(monto(&i.antes)), enlaces(&i.antes)).unwrap();
+        write!(h, "<div class=\"fila-chip\"><span class=\"chip reg\">{}Inhabilitado después de firmar</span></div><p class=\"sub\">{} por {} {} antes de la sanción: {}.</p>", icono("circle-dot"), plural(i.antes.len(), "contrato", "contratos"), soles(monto(&i.antes)), if i.antes.len() == 1 { "firmado" } else { "firmados" }, enlaces(&i.antes)).unwrap();
     }
     let motivo = motivo_breve(&s.motivo);
     let motivo = if motivo.is_empty() { String::new() } else { format!(" Motivo: {}.", esc(&motivo)) };
@@ -1892,6 +1923,26 @@ fn fila_empresa(e: &Grupo, consorcios: &Consorcios) -> String {
     )
 }
 
+/// Las listas largas muestran cinco filas y pliegan el resto.
+const VISIBLES: usize = 5;
+
+/// Lo que va antes de la fila `i` de una lista de `total` filas.
+fn pliegue(i: usize, total: usize) -> &'static str {
+    if i == VISIBLES && total > VISIBLES {
+        "</ul><details class=\"mas\"><summary>Ver más</summary><ul>"
+    } else {
+        ""
+    }
+}
+
+fn cierre(total: usize) -> &'static str {
+    if total > VISIBLES {
+        "</ul></details>"
+    } else {
+        "</ul>"
+    }
+}
+
 fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
     let (nombre, lista) = (r.depto.nombre, &r.contratos.lista);
     let total: f64 = lista.iter().map(|c| c.monto).sum();
@@ -1930,10 +1981,11 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
     let empresas = agrupar(lista, |k| (k.proveedor_id.as_str(), k.proveedor.as_str()));
     if !empresas.is_empty() {
         c.push_str("<div class=\"carta\" id=\"empresas\"><h2>Las empresas que más contrataron</h2><ul>");
-        for e in empresas.iter().take(10) {
+        for (i, e) in empresas.iter().take(10).enumerate() {
+            c.push_str(pliegue(i, empresas.len()));
             c.push_str(&fila_empresa(e, consorcios));
         }
-        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+        write!(c, "{}{}</div>", cierre(empresas.len()), fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
 
     // Empresas que aparecen en varios consorcios ganadores: (nombre, contratos, monto de esos contratos).
@@ -1952,7 +2004,8 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
             "<div class=\"carta\" id=\"consorcios\"><h2>Empresas que están en varios consorcios</h2>\
 <p class=\"sub\">El monto es el total de los contratos de los consorcios donde participa, no la parte que le toca a cada empresa.</p><ul>",
         );
-        for (ruc, (nombre, n, monto)) in detras.iter().take(10) {
+        for (i, (ruc, (nombre, n, monto))) in detras.iter().take(10).enumerate() {
+            c.push_str(pliegue(i, detras.len()));
             let ficha = if es_ruc(ruc) { format!(" <a href=\"{PROVEEDOR}{ruc}\">Ficha oficial del proveedor</a>") } else { String::new() };
             write!(
                 c,
@@ -1963,7 +2016,7 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
             )
             .unwrap();
         }
-        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+        write!(c, "{}{}</div>", cierre(detras.len()), fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
 
     let entidades = agrupar(lista, |k| (k.comprador_id.as_str(), k.comprador.as_str()));
@@ -1977,14 +2030,15 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
     directas.sort_by(|a, b| (b.1.directa / b.1.total).total_cmp(&(a.1.directa / a.1.total)));
     if !directas.is_empty() {
         c.push_str(
-            "<div class=\"carta\" id=\"directa\"><h2>Entidades que más contrataron sin concurso</h2>\
-<p class=\"sub\">Parte de lo contratado este año que fue por contratación directa. La ley la permite en casos como emergencias o proveedor único; cuando pesa mucho, vale la pena preguntar por qué. Solo entidades con al menos 5 contratos y S/ 1 millón.</p><ul>",
+            "<div class=\"carta\" id=\"directa\"><h2>Más compras sin concurso</h2>\
+<p class=\"sub\">Entidades con mayor parte de lo contratado este año por contratación directa. La ley la permite en casos como emergencias o proveedor único; cuando pesa mucho, vale la pena preguntar por qué. Solo entidades con al menos 5 contratos y S/ 1 millón.</p><ul>",
         );
-        for (e, k) in directas.iter().take(10) {
+        for (i, (e, k)) in directas.iter().take(10).enumerate() {
+            c.push_str(pliegue(i, directas.len()));
             let p = pct(k.directa, k.total);
             write!(
                 c,
-                "<li><div class=\"t\"><b>{}</b></div>{}<div class=\"t\"><p class=\"sub\"><b>S/ {p}</b> de cada S/ 100, sin concurso</p><span class=\"n sub\">{} de {}</span></div><p class=\"sub\"><a href=\"{ENTIDAD}{}\">Ficha oficial de la entidad</a></p></li>",
+                "<li><div class=\"t\"><b>{}</b></div>{}<p><b>S/ {p}</b> de cada S/ 100, sin concurso</p><p class=\"sub\">{} de {}. <a href=\"{ENTIDAD}{}\">Ficha oficial de la entidad</a></p></li>",
                 esc(&titulo(e.nombre)),
                 barra(p),
                 soles(k.directa),
@@ -1993,20 +2047,21 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
             )
             .unwrap();
         }
-        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS])).unwrap();
+        write!(c, "{}{}</div>", cierre(directas.len()), fuente(&[F_CONTRATOS])).unwrap();
     }
     let mut concentradas: Vec<&(&Grupo, Compras)> = resumenes.iter().filter(|(_, k)| k.mayor.2 >= 0.5 * k.total).collect();
     concentradas.sort_by(|a, b| b.1.mayor.2.total_cmp(&a.1.mayor.2));
     if !concentradas.is_empty() {
         c.push_str(
-            "<div class=\"carta\" id=\"concentrado\"><h2>Entidades donde un proveedor se lleva la mayor parte</h2>\
-<p class=\"sub\">Un solo proveedor recibió la mitad o más de lo que la entidad contrató este año. Puede ser una obra grande que pesa mucho; por eso es una pregunta, no una acusación. Solo entidades con al menos 5 contratos y S/ 1 millón.</p><ul>",
+            "<div class=\"carta\" id=\"concentrado\"><h2>Un proveedor concentra</h2>\
+<p class=\"sub\">Entidades donde un solo proveedor recibió la mitad o más de lo contratado este año. Puede ser una obra grande que pesa mucho; por eso es una pregunta, no una acusación. Solo entidades con al menos 5 contratos y S/ 1 millón.</p><ul>",
         );
-        for (e, k) in concentradas.iter().take(10) {
+        for (i, (e, k)) in concentradas.iter().take(10).enumerate() {
+            c.push_str(pliegue(i, concentradas.len()));
             let p = pct(k.mayor.2, k.total);
             write!(
                 c,
-                "<li><div class=\"t\"><b>{}</b></div>{}<div class=\"t\"><p class=\"sub\"><b>S/ {p}</b> de cada S/ 100 para {}</p><span class=\"n sub\">{} de {}</span></div>{}</li>",
+                "<li><div class=\"t\"><b>{}</b></div>{}<p><b>S/ {p}</b> de cada S/ 100, a un solo proveedor</p><p class=\"sub\">{}: {} de {}.</p>{}</li>",
                 esc(&titulo(e.nombre)),
                 barra(p),
                 esc(&titulo(&reponer_enie(k.mayor.1))),
@@ -2016,7 +2071,7 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
             )
             .unwrap();
         }
-        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+        write!(c, "{}{}</div>", cierre(concentradas.len()), fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
     let sancionados = inhabilitados(lista.iter(), consorcios, hoy);
     if std::env::var("PLATA_DEPURAR").is_ok() {
@@ -2029,7 +2084,8 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
     c.push_str(&bloque_penalidades(&penalidades, &format!("las entidades con sede en {nombre} registraron"), hoy));
     if !entidades.is_empty() {
         c.push_str("<div class=\"carta\" id=\"entidades\"><h2>Las entidades que más contrataron</h2><ul>");
-        for e in entidades.iter().take(10) {
+        for (i, e) in entidades.iter().take(10).enumerate() {
+            c.push_str(pliegue(i, entidades.len()));
             write!(
                 c,
                 "<li><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div><p class=\"sub\">{} con {}. <a href=\"{ENTIDAD}{}\">Ficha oficial de la entidad</a></p></li>",
@@ -2041,7 +2097,7 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
             )
             .unwrap();
         }
-        write!(c, "</ul>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
+        write!(c, "{}{}</div>", cierre(entidades.len()), fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
 
     let n = MAX_CONTRATOS.min(lista.len());
