@@ -87,6 +87,11 @@ llevar su enlace.
   2014: Putumayo (Loreto) se rehízo uniendo distritos
   (`scripts/putumayo.geojson`), y los distritos creados después no tienen
   dibujo, aunque sí aparecen en la lista de su provincia.
+- **Informes de control** de la Contraloría por municipalidad y gobierno regional
+  (`src/control.rs`): salen del servicio que usa su buscador de informes. Se
+  guarda `control-<año>.txt` y cada noche se piden solo los últimos días. El
+  buscador también entrega nombres y DNI de funcionarios: no se guardan ni se
+  publican, solo cuántos son. `plata control` actualiza solo esta fuente.
 - **Buscador** en la portada: `buscar.txt` (regiones, provincias, municipalidades,
   las obras y empresas que aparecen en las listas) se descarga al tocar la caja;
   la lógica está en `static/buscar.js`.

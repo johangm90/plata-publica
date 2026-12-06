@@ -130,6 +130,10 @@ pub fn bajar(dir: &Path) -> Result<()> {
     if let Err(e) = archivo(crate::sancionados::ARCHIVO, &dir.join("sancionados.csv")) {
         println!("  aviso: no pude actualizar los proveedores sancionados ({e:#})");
     }
+    // Informes de control (Contraloría): se suman los publicados en los últimos días.
+    if let Err(e) = crate::control::bajar(dir, anio(), &hoy, &agente()) {
+        println!("  aviso: no pude actualizar los informes de control ({e:#})");
+    }
     if let Err(e) = archivo(crate::penalidades::ARCHIVO, &dir.join("penalidades.csv")) {
         println!("  aviso: no pude actualizar las penalidades ({e:#})");
     }
@@ -186,7 +190,7 @@ fn paralizadas(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn agente() -> ureq::Agent {
+pub fn agente() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(30)).timeout_read(Duration::from_secs(120)).user_agent(AGENTE).build()
 }
 

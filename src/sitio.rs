@@ -138,6 +138,7 @@ struct Hoy<'a> {
     autoridades: &'a Autoridades,
     paralizadas: &'a Paralizadas,
     sancionados: &'a Sancionados,
+    control: &'a crate::control::Control,
     /// RUC -> nombre, de los proveedores que aparecen en los contratos.
     proveedores: &'a HashMap<String, String>,
     /// Cómo terminó el año anterior cada región y municipalidad.
@@ -152,7 +153,7 @@ struct Hoy<'a> {
     dias_restantes: i64,
 }
 
-pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, sancionados: &Sancionados, proveedores: &HashMap<String, String>, anterior: &Resumen, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
+pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, sancionados: &Sancionados, control: &crate::control::Control, proveedores: &HashMap<String, String>, anterior: &Resumen, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
@@ -172,6 +173,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
     let pares: Vec<Par> = regiones.iter().flat_map(|r| &r.gasto.municipalidades).filter_map(Par::de).collect();
     let hoy = Hoy {
         pares: &pares,
+        control,
         cerrado,
         fecha,
         contratos: fecha_contratos,
@@ -1408,6 +1410,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
     )
     .unwrap();
 
+    c.push_str(&bloque_control(hoy.control.regional(r.depto.nombre), "el gobierno regional y sus dependencias", &lugares_de(r), hoy));
     c.push_str("<div class=\"carta\" id=\"meses\"><h2>¿Cuánto se gastó cada mes?</h2>");
     c.push_str(&grafico_meses(g, hoy));
     write!(c, "{}</div>", fuente(&[F_GASTO])).unwrap();
@@ -1461,7 +1464,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         write!(c, "</ul><a class=\"boton\" href=\"contratos/\">Ver los contratos de {nombre}</a>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
 
-    let c = con_indice(c, &[("gobierno", "Quién gobierna"), ("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
+    let c = con_indice(c, &[("gobierno", "Quién gobierna"), ("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("control", "Contraloría"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
     armar(
         Pagina {
             titulo: &format!("Presupuesto de {nombre} {ANIO}: cuánto tiene y cuánto ha gastado"),
@@ -1840,6 +1843,8 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         hoy.paralizadas.de(r.depto.mef).iter().filter(|p| !m.distrito.is_empty() && clave(&p.distrito) == clave(&m.distrito) && clave(&p.provincia) == clave(&m.provincia)).collect();
     c.push_str(&bloque_paralizadas(&aqui, &format!("el distrito de {}", nombre_propio(&m.distrito)), &lugares_de(r), hoy));
 
+    c.push_str(&bloque_control(hoy.control.municipal(r.depto.nombre, &m.provincia, &m.distrito, es_provincial(m)), "esta municipalidad", &lugares_de(r), hoy));
+
     // Contratos que firmó este año.
     let contratos = contratos_de(m, r);
     if !contratos.is_empty() {
@@ -1906,7 +1911,7 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         c.push_str(&bloque_penalidades(&suyas, "registró", hoy));
     }
 
-    let c = con_indice(c, &[("comparada", "Frente a otras"), ("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("origen", "De dónde viene"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos"), ("sancionados", "Inhabilitados"), ("penalidades", "Penalidades")]);
+    let c = con_indice(c, &[("comparada", "Frente a otras"), ("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("origen", "De dónde viene"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("control", "Contraloría"), ("contratos", "Contratos"), ("sancionados", "Inhabilitados"), ("penalidades", "Penalidades")]);
     armar(
         Pagina {
             titulo: &format!("{nombre}: presupuesto, alcalde y obras {ANIO}"),
@@ -2127,6 +2132,100 @@ fn resultados(r: &Region) -> String {
         r.depto.nombre,
         fuente(&[("INEI, índice temático de estadísticas", "https://www.inei.gob.pe/estadisticas/indice-tematico/"), ("INEI, cifras de pobreza 2025", "https://www.gob.pe/institucion/inei/informes-publicaciones/8087825-cifras-de-pobreza-2025"), F_GASTO, F_POBLACION])
     )
+}
+
+const F_CONTROL: (&str, &str) = ("Contraloría, buscador de informes de control", crate::control::BUSCADOR);
+
+/// "ORIENTACIÓN DE OFICIO" -> cómo se le explica a quien no conoce los términos de la Contraloría.
+fn modalidad_control(m: &str) -> String {
+    match sin_tildes(m).to_uppercase().as_str() {
+        "ORIENTACION DE OFICIO" => "Aviso de un riesgo (orientación de oficio)".into(),
+        "ACCION OFICIO POSTERIOR" => "Revisión de un hecho ya ocurrido (acción de oficio)".into(),
+        "VISITA DE CONTROL" => "Visita de control".into(),
+        "CONTROL CONCURRENTE" => "Control mientras se ejecuta (concurrente)".into(),
+        "AUDITORIA FINANCIERA" => "Auditoría de sus cuentas".into(),
+        "AUDITORIA CUMPLIMIENTO" => "Auditoría de cumplimiento".into(),
+        "SERVICIO DE CONTROL ESPECIFICO A HECHOS CON PRESUNTA IRREGULARIDAD" => "Control específico por presunta irregularidad".into(),
+        _ => mayuscula(&minusculas(m)),
+    }
+}
+
+fn mayuscula(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|p| p.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// "PA" -> "penal y administrativa".
+fn tipos_responsabilidad(r: &str) -> String {
+    let t: Vec<&str> = [('P', "penal"), ('C', "civil"), ('A', "administrativa")].iter().filter(|(l, _)| r.contains(*l)).map(|(_, n)| *n).collect();
+    match t.len() {
+        0 => String::new(),
+        1 => t[0].to_string(),
+        n => format!("{} y {}", t[..n - 1].join(", "), t[n - 1]),
+    }
+}
+
+/// Informes que la Contraloría publicó este año sobre una entidad.
+fn bloque_control(informes: &[crate::control::Informe], de_quien: &str, lugares: &HashSet<String>, hoy: &Hoy) -> String {
+    if informes.is_empty() {
+        return String::new();
+    }
+    let con: Vec<&crate::control::Informe> = informes.iter().filter(|i| !i.responsabilidad.is_empty()).collect();
+    let mut h = format!(
+        "<div class=\"carta\" id=\"control\"><h2>Lo que revisó la Contraloría</h2><p class=\"sub\">En {ANIO} publicó {} sobre {de_quien}. Datos al {}.</p>",
+        plural(informes.len(), "informe", "informes"),
+        fecha_larga(&hoy.control.corte)
+    );
+    if con.is_empty() {
+        h.push_str("<p>En ninguno señaló presunta responsabilidad de funcionarios. La mayoría de informes son avisos de riesgos para que la entidad corrija a tiempo.</p>");
+    } else {
+        let funcionarios: u32 = con.iter().map(|i| i.funcionarios).sum();
+        let penales = con.iter().filter(|i| i.responsabilidad.contains('P')).count();
+        write!(
+            h,
+            "<p><span class=\"chip lento\">{}{}</span></p><p>En {} la Contraloría señaló presunta responsabilidad de {}{}. «Presunta» quiere decir que falta investigar o sancionar: no es una condena.</p>",
+            icono("circle-dot"),
+            if con.len() == 1 { "1 informe con presunta responsabilidad".to_string() } else { format!("{} informes con presunta responsabilidad", con.len()) },
+            if con.len() == 1 { "ese informe".to_string() } else { "esos informes".to_string() },
+            plural(funcionarios as usize, "funcionario", "funcionarios"),
+            match penales {
+                0 => String::new(),
+                1 if con.len() == 1 => ", de tipo penal (posible delito)".to_string(),
+                1 => "; en 1 de ellos, de tipo penal (posible delito)".to_string(),
+                n => format!("; en {n} de ellos, de tipo penal (posible delito)"),
+            }
+        )
+        .unwrap();
+    }
+    // Primero los que señalan responsabilidad; dentro de cada grupo, del más reciente al más antiguo.
+    let mut orden: Vec<&crate::control::Informe> = con.clone();
+    orden.extend(informes.iter().filter(|i| i.responsabilidad.is_empty()));
+    const MAXIMO: usize = 20;
+    let n = orden.len().min(MAXIMO);
+    h.push_str("<ul>");
+    for (k, i) in orden.iter().take(n).enumerate() {
+        h.push_str(pliegue(k, n));
+        let resp = if i.responsabilidad.is_empty() {
+            String::new()
+        } else {
+            format!(" Presunta responsabilidad {} de {}.", tipos_responsabilidad(&i.responsabilidad), plural(i.funcionarios as usize, "funcionario", "funcionarios"))
+        };
+        write!(
+            h,
+            "<li><b>{}</b><p class=\"sub\">{}. Publicado el {}.{resp} <a href=\"{}\">Resumen oficial (PDF)</a></p></li>",
+            esc(&mayuscula(&nombre_breve(&oracion(i.titulo.trim_matches(|c: char| "\"'“”«» ".contains(c)), lugares), 140))),
+            esc(&modalidad_control(&i.modalidad)),
+            fecha_larga(&i.publicado),
+            esc(&i.resumen())
+        )
+        .unwrap();
+    }
+    h.push_str(&cierre(n));
+    if orden.len() > n {
+        write!(h, "<p class=\"sub\">Se muestran {n} de {}. Los demás están en el buscador de la Contraloría.</p>", orden.len()).unwrap();
+    }
+    write!(h, "{}</div>", fuente(&[F_CONTROL])).unwrap();
+    h
 }
 
 /// Una municipalidad vista para compararla con las demás del país.

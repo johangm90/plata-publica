@@ -344,6 +344,10 @@ fn bisiesto(a: i64) -> bool {
     (a % 4 == 0 && a % 100 != 0) || a % 400 == 0
 }
 
+pub fn dias_del_mes(a: i64, m: usize) -> i64 {
+    [31, if bisiesto(a) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m - 1) % 12]
+}
+
 /// Día del año (1..=366) y total de días de ese año.
 pub fn dia_del_anio(fecha: &str) -> Option<(i64, i64)> {
     let (a, m, d) = partes(fecha)?;
@@ -356,6 +360,18 @@ pub fn dia_del_anio(fecha: &str) -> Option<(i64, i64)> {
 pub fn hoy_en_lima() -> String {
     let seg = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) - 5 * 3600;
     fecha_de_dias(seg.div_euclid(86_400))
+}
+
+/// La fecha de `n` días antes: ("2026-12-05", 10) -> "2026-11-25".
+pub fn dias_antes(fecha: &str, n: i64) -> String {
+    let Some((a, m, d)) = partes(fecha) else { return fecha.to_string() };
+    // Fecha civil -> días desde 1970 (Howard Hinnant).
+    let (a, m) = (if m <= 2 { a - 1 } else { a }, m as i64);
+    let era = a.div_euclid(400);
+    let yoe = a - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    fecha_de_dias(era * 146_097 + doe - 719_468 - n)
 }
 
 /// Días desde el 1 de enero de 1970 -> "2026-12-05".

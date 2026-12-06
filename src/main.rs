@@ -1,6 +1,7 @@
 mod autoridades;
 mod consorcios;
 mod contratos;
+mod control;
 mod deptos;
 mod fetch;
 mod gasto;
@@ -26,6 +27,12 @@ fn main() -> Result<()> {
         Some("bajar") => {
             println!("Bajando los datos del MEF…");
             fetch::bajar(crudo)
+        }
+        // Solo los informes de control, sin volver a bajar lo demás.
+        Some("control") => {
+            let hoy = texto::hoy_en_lima();
+            let anio: u16 = fs::read_to_string(crudo.join("anio.txt")).ok().and_then(|a| a.trim().parse().ok()).unwrap_or(hoy[..4].parse()?);
+            control::bajar(crudo, anio, &hoy, &fetch::agente())
         }
         Some("generar") => {
             let inicio = Instant::now();
@@ -79,7 +86,9 @@ fn main() -> Result<()> {
                 regiones.push(sitio::Region { depto: d, gasto, obras, contratos, penalidades });
             }
             let fecha_contratos = fs::read_to_string(crudo.join("contratos/fecha.txt")).unwrap_or_else(|_| fecha.clone());
-            sitio::generar(&pais.total, &regiones, &consorcios, &autoridades, &paralizadas, &sancionados, &directorio.proveedores, &anterior, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
+            let control = control::leer(crudo, fetch::anio());
+            println!("{} informes de control de la Contraloría", texto::miles(control.total as u64));
+            sitio::generar(&pais.total, &regiones, &consorcios, &autoridades, &paralizadas, &sancionados, &control, &directorio.proveedores, &anterior, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
         }
         _ => {
             println!("{AYUDA}");
