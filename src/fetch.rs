@@ -15,7 +15,20 @@ const AGENTE: &str = "plata-publica/0.1 (sitio ciudadano hecho con datos abierto
 pub fn bajar(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir)?;
     // "Presupuesto y Ejecución de Gasto", archivo diario del año.
-    archivo(&format!("{BASE}/{ANIO}-Gasto-Diario.zip"), &dir.join("gasto.zip"))?;
+    // El MEF reescribe este archivo cada día; si se baja mientras lo está subiendo
+    // llega a medias. Se comprueba que el zip abra y, si no, se espera y se reintenta.
+    let gasto = dir.join("gasto.zip");
+    let mut intento = 1;
+    loop {
+        archivo(&format!("{BASE}/{ANIO}-Gasto-Diario.zip"), &gasto)?;
+        if zip::ZipArchive::new(fs::File::open(&gasto)?).is_ok() {
+            break;
+        }
+        anyhow::ensure!(intento < 8, "el archivo de gasto del MEF sigue incompleto después de {intento} intentos");
+        println!("  aviso: el archivo de gasto llegó incompleto (el MEF lo está actualizando); reintento en 3 minutos");
+        std::thread::sleep(Duration::from_secs(180));
+        intento += 1;
+    }
     // "Detalle de inversiones" de Invierte.pe.
     archivo(&format!("{BASE}/DETALLE_INVERSIONES.csv"), &dir.join("inversiones.csv"))?;
     let hoy = crate::texto::hoy_en_lima();
