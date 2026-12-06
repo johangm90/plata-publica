@@ -826,17 +826,17 @@ fn mapa(orden: &[&Region]) -> String {
             t + 1
         )
         .unwrap();
-        if !SIN_ETIQUETA.contains(&codigo) {
-            let clase = if t >= 3 { " class=\"osc\"" } else { "" };
-            write!(cifras, "<text{clase} data-c=\"{codigo}\" x=\"{x}\" y=\"{y}\" dy=\"3\">{p}</text>").unwrap();
-        }
+        // Las regiones más pequeñas solo muestran su número al acercar el mapa.
+        let clase = if t >= 3 { " class=\"osc\"" } else { "" };
+        let oculto = if SIN_ETIQUETA.contains(&codigo) { " data-h" } else { "" };
+        write!(cifras, "<text{clase}{oculto} data-c=\"{codigo}\" x=\"{x}\" y=\"{y}\" dy=\"3\">{p}</text>").unwrap();
     }
     let mut h = format!("<svg class=\"mapa\" id=\"pe\" viewBox=\"-2 -2 {} {}\" role=\"group\" aria-label=\"Mapa del Perú por regiones\"><g>{formas}</g>{cifras}</svg><div class=\"esc\" aria-hidden=\"true\">", ancho.parse::<u32>().unwrap_or(300) + 4, alto.parse::<u32>().unwrap_or(440) + 4);
     for i in 1..=5 {
         write!(h, "<i style=\"background:var(--m{i})\"></i>").unwrap();
     }
     write!(h, "</div><div class=\"esc-t\"><span id=\"e0\">Gastó menos ({min}%)</span><span id=\"e1\">Gastó más ({max}%)</span></div>\
-<p class=\"sub\" style=\"text-align:center;margin-top:.7rem\">Toca una región para entrar.</p>\
+<p class=\"sub\" style=\"text-align:center;margin-top:.7rem\">Toca una región para entrar. Para las pequeñas, acerca el mapa con dos dedos o con el botón +.</p>\
 <div id=\"mn\" hidden><details><summary>Ver la lista, de mejor a peor</summary><ol id=\"ml\"></ol></details>\
 <p class=\"fuente\">Fuente: <a id=\"mu\" href=\"https://www.inei.gob.pe/estadisticas/indice-tematico/\">INEI, cuadro oficial</a>. Toca una región para ver todos sus resultados.</p></div>").unwrap();
     h
@@ -892,10 +892,12 @@ fn mapa_gasto(archivo: &'static str, bloque: &str, zonas: &[Zona], aria: &str) -
     for (f, z) in &dibujables {
         let (v, t) = (de(z), (((de(z) - min) as f64 / paso) as usize).min(4));
         write!(trazos, "<a href=\"{}\" aria-label=\"{}: gastó {v}%\"><path fill=\"var(--m{})\" d=\"{}\"/></a>", z.destino, esc(&z.nombre), t + 1, f.trazo).unwrap();
-        // El número solo entra donde el dibujo es grande.
-        if f.area >= 700.0 {
+        // En los dibujos pequeños el número solo se muestra al acercar el mapa (data-h).
+        // Área 0: el centro cae fuera de la forma y no hay dónde ponerlo.
+        if f.area > 0.0 {
             let clase = if t >= 3 { " class=\"osc\"" } else { "" };
-            write!(cifras, "<text{clase} x=\"{}\" y=\"{}\" dy=\"3\">{v}</text>", f.x, f.y).unwrap();
+            let oculto = if f.area >= 700.0 { "" } else { " data-h" };
+            write!(cifras, "<text{clase}{oculto} x=\"{}\" y=\"{}\" dy=\"3\">{v}</text>", f.x, f.y).unwrap();
         }
     }
     let mut h = format!(
@@ -965,7 +967,7 @@ fn mapa_provincias(r: &Region) -> String {
     let zonas: Vec<Zona> = provincias.iter().map(|p| Zona { codigo: p.codigo.clone(), nombre: p.nombre.clone(), total: p.total, destino: format!("provincias/{}/", p.ruta) }).collect();
     let Some(mapa) = mapa_gasto(PROVINCIAS, r.depto.codigo, &zonas, &format!("Mapa de {} por provincias", r.depto.nombre)) else { return String::new() };
     format!(
-        "<div class=\"carta\" id=\"provincias\"><h2>Sus provincias</h2><p class=\"sub\">El número es cuánto gastaron, de cada S/ 100, las municipalidades de cada provincia. Toca una provincia para entrar.</p>{mapa}{}{}</div>",
+        "<div class=\"carta\" id=\"provincias\"><h2>Sus provincias</h2><p class=\"sub\">El número es cuánto gastaron, de cada S/ 100, las municipalidades de cada provincia. Toca una provincia para entrar. Puedes acercar el mapa con dos dedos o con el botón +.</p>{mapa}{}{}</div>",
         lista_zonas(&zonas),
         fuente(&[F_GASTO, F_MAPA])
     )
@@ -991,7 +993,7 @@ fn pagina_provincia(p: &Provincia, r: &Region, hoy: &Hoy) -> String {
     if let Some(mapa) = mapa_gasto(DISTRITOS, &p.codigo, &zonas, &format!("Mapa de la provincia de {} por distritos", p.nombre)) {
         write!(
             c,
-            "<div class=\"carta\" id=\"distritos\"><h2>Sus distritos</h2><p class=\"sub\">El número es cuánto gastó, de cada S/ 100, la municipalidad de cada distrito. Toca un distrito para entrar.</p>{mapa}{}</div>",
+            "<div class=\"carta\" id=\"distritos\"><h2>Sus distritos</h2><p class=\"sub\">El número es cuánto gastó, de cada S/ 100, la municipalidad de cada distrito. Toca un distrito para entrar. Para los pequeños, acerca el mapa con dos dedos o con el botón +.</p>{mapa}{}</div>",
             fuente(&[F_GASTO, F_MAPA])
         )
         .unwrap();

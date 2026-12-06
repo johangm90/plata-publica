@@ -60,6 +60,13 @@ li p{margin:.15rem 0 0}
 .mapa.con text{opacity:0}
 .mapa a.sel path{stroke:var(--tinta);stroke-width:2}
 .mapa text{transition:opacity .2s ease}
+.mapa{touch-action:pan-y}
+.mapa.zoom{touch-action:none;cursor:grab}
+.mapa text[data-h]{display:none}.mapa.zoom text[data-h]{display:block}
+.mz{position:relative}
+.mc{position:absolute;top:.4rem;right:0;display:flex;flex-direction:column;align-items:flex-end;gap:.4rem}
+.mc button{width:2.5rem;height:2.5rem;padding:0;border-radius:50%;border:1px solid var(--linea);background:var(--carta);color:var(--tinta);font:600 1.3rem/1 system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.12);cursor:pointer}
+.mc .mr{width:auto;padding:0 .8rem;border-radius:99px;font-size:.8rem}
 .mapa.llega{animation:llega .55s cubic-bezier(.2,.8,.2,1)}
 @keyframes llega{from{opacity:0;transform:scale(1.18)}}
 .zonas{list-style:none;padding:0;margin:.9rem 0 0;columns:2;column-gap:1.4rem;font-size:.95rem}
@@ -67,7 +74,7 @@ li p{margin:.15rem 0 0}
 .zonas li>span:first-child{display:flex}
 @view-transition{navigation:auto}
 @media(prefers-reduced-motion:reduce){.mapa path,.mapa text{transition:none}.mapa.llega{animation:none}}
-.mapa text{font:600 9.5px system-ui,sans-serif;text-anchor:middle;pointer-events:none;fill:var(--mt)}
+.mapa text{font:600 calc(9.5px*var(--k,1)) system-ui,sans-serif;text-anchor:middle;pointer-events:none;fill:var(--mt)}
 .mapa .osc{fill:#fff}
 @media(prefers-color-scheme:dark){.mapa .osc{fill:#0d1511}}
 .esc{display:flex;gap:2px;margin-top:.9rem}
