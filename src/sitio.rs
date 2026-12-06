@@ -1791,6 +1791,22 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
     if !funciones.is_empty() {
         write!(c, "<div class=\"carta\" id=\"en-que\"><h2>¿En qué se gasta?</h2><p class=\"sub\">De cada S/ 100 de su presupuesto, cuánto va a cada cosa.</p>{}{}</div>", partes_de(&funciones, m.total.presupuesto, 6, funcion), fuente(&[F_GASTO])).unwrap();
     }
+    let fuentes = crate::gasto::ordenar(m.fuentes.clone());
+    if !fuentes.is_empty() {
+        let canon = canon_de(m);
+        // El canon llega según lo que se extrae en la zona, no según cuánta gente vive allí.
+        let nota = if canon.presupuesto >= 0.2 * m.total.presupuesto {
+            let por_persona = poblacion_de(m).map(|h| format!(", unos {} por persona", soles_exactos(canon.presupuesto / h as f64))).unwrap_or_default();
+            format!(
+                "<p>De cada S/ 100 de su presupuesto, <b>S/ {} vienen del canon y las regalías</b>{por_persona}: plata que llega sobre todo por la minería, el gas, el petróleo u otros recursos que se explotan en su región (y, en algunas zonas, por las aduanas), y que por ley se usa sobre todo en obras. De esa plata gastó S/ {} de cada S/ 100.</p>",
+                pct(canon.presupuesto, m.total.presupuesto),
+                pct(canon.gastado, canon.presupuesto)
+            )
+        } else {
+            String::new()
+        };
+        write!(c, "<div class=\"carta\" id=\"origen\"><h2>¿De dónde viene la plata?</h2><p class=\"sub\">El origen de cada S/ 100 de su presupuesto.</p>{nota}{}{}</div>", partes_de(&fuentes, m.total.presupuesto, 5, fuente_de_plata), fuente(&[F_GASTO])).unwrap();
+    }
     let tipos = crate::gasto::ordenar(m.tipos.clone());
     if !tipos.is_empty() {
         write!(c, "<div class=\"carta\" id=\"tipo\"><h2>¿Sueldos, compras u obras?</h2>{}{}</div>", partes_de(&tipos, m.total.presupuesto, 5, tipo_de_gasto), fuente(&[F_GASTO])).unwrap();
@@ -1894,7 +1910,7 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         c.push_str(&bloque_penalidades(&suyas, "registró", hoy));
     }
 
-    let c = con_indice(c, &[("comparada", "Frente a otras"), ("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos"), ("sancionados", "Inhabilitados"), ("penalidades", "Penalidades")]);
+    let c = con_indice(c, &[("comparada", "Frente a otras"), ("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("origen", "De dónde viene"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos"), ("sancionados", "Inhabilitados"), ("penalidades", "Penalidades")]);
     armar(
         Pagina {
             titulo: &format!("{nombre}: presupuesto, alcalde y obras {ANIO}"),
@@ -2126,6 +2142,11 @@ struct Par {
     por_persona: f64,
 }
 
+/// Lo que la municipalidad tiene y gastó de canon, sobrecanon, regalías y aduanas.
+fn canon_de(m: &Municipalidad) -> Monto {
+    m.fuentes.iter().find(|(k, _)| k.starts_with("CANON")).map(|(_, v)| *v).unwrap_or_default()
+}
+
 fn es_provincial(m: &Municipalidad) -> bool {
     m.nombre.contains("PROVINCIAL") || m.nombre.contains("METROPOLITANA")
 }
@@ -2201,7 +2222,15 @@ fn bloque_comparada(m: &Municipalidad, r: &Region, hoy: &Hoy) -> String {
             let medio = mediana(grupo.iter().map(|p| p.por_persona).collect());
             let veces = yo.por_persona / medio;
             let nota = if veces >= 2.0 {
-                format!("esta tiene {} veces eso. Un presupuesto alto por persona puede venir del canon o de una obra grande", format!("{veces:.1}").trim_end_matches(".0"))
+                {
+                    let canon = canon_de(m);
+                    let por_que = if canon.presupuesto >= 0.2 * m.total.presupuesto {
+                        format!("Aquí pesa el canon: S/ {} de cada S/ 100 de su presupuesto vienen de allí", pct(canon.presupuesto, m.total.presupuesto))
+                    } else {
+                        "Un presupuesto alto por persona puede venir de transferencias o de una obra grande".to_string()
+                    };
+                    format!("esta tiene {} veces eso. {por_que}", if veces >= 10.0 { format!("{veces:.0}") } else { format!("{veces:.1}").trim_end_matches(".0").to_string() })
+                }
             } else if veces >= 1.2 {
                 "esta tiene más".to_string()
             } else if veces > 0.83 {
