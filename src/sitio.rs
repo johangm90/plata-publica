@@ -116,13 +116,15 @@ impl Region {
 /// Lo que todas las páginas necesitan saber del momento en que se generan.
 struct Hoy<'a> {
     fecha: &'a str,
+    /// Día en que se bajaron los contratos del OECE (puede ser anterior).
+    contratos: &'a str,
     mes: usize,
     /// Porcentaje del año que ya transcurrió.
     anio_pct: u32,
     dias_restantes: i64,
 }
 
-pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, fecha: &str, dist: &Path) -> Result<()> {
+pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
@@ -133,6 +135,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, fecha
     let (dia, total) = dia_del_anio(fecha).unwrap_or((365, 365));
     let hoy = Hoy {
         fecha,
+        contratos: fecha_contratos,
         mes: partes(fecha).map(|p| p.1).unwrap_or(12),
         anio_pct: (100 * dia / total) as u32,
         dias_restantes: total - dia,
@@ -900,10 +903,11 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
     let mut c = format!("<h1>Contratos de {nombre}</h1>");
     write!(
         c,
-        "<p>Las entidades públicas con sede en {nombre} firmaron {} en {ANIO} por {}.</p>\
+        "<p>Las entidades públicas con sede en {nombre} firmaron {} en {ANIO} por {}. Datos al {}.</p>\
 <p class=\"sub\">Son los contratos registrados en el sistema de contrataciones del Estado (SEACE) de procesos convocados desde {}. Las compras menores no pasan por ese sistema, y no se cuentan los ministerios con sede en Lima aunque compren para {nombre}.</p><!--idx-->",
         plural(lista.len(), "contrato", "contratos"),
         soles(total),
+        fecha_larga(hoy.contratos),
         ANIO - 1,
     )
     .unwrap();

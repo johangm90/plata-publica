@@ -39,7 +39,8 @@ fn main() -> Result<()> {
                 let contratos = contratos.remove(d.mef).unwrap_or_default();
                 regiones.push(sitio::Region { depto: d, gasto, obras, contratos });
             }
-            sitio::generar(&pais.total, &regiones, &consorcios, fecha.trim(), Path::new("dist"))
+            let fecha_contratos = fs::read_to_string(crudo.join("contratos/fecha.txt")).unwrap_or_else(|_| fecha.clone());
+            sitio::generar(&pais.total, &regiones, &consorcios, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
         }
         _ => {
             println!("{AYUDA}");

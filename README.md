@@ -85,6 +85,12 @@ cada día a medianoche (hora de Lima). Necesita dos secretos en el repositorio:
 `CLOUDFLARE_API_TOKEN` (permiso «Cloudflare Pages: Edit») y
 `CLOUDFLARE_ACCOUNT_ID`.
 
+El portal de contratos del OECE rechaza las descargas desde los servidores de
+GitHub (verificado el 6 de diciembre de 2026), así que la actualización diaria
+usa la última copia subida con `scripts/subir-contratos.sh`. Para refrescar los
+contratos: `plata bajar` en una máquina propia y luego ese script. La página de
+contratos muestra de qué día son sus datos.
+
 ## Piezas de terceros
 
 - Íconos: [Lucide](https://lucide.dev) (licencia ISC), solo los que se usan,

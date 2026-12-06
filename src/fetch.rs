@@ -26,14 +26,31 @@ pub fn bajar(dir: &Path) -> Result<()> {
     let contratos = dir.join("contratos");
     fs::create_dir_all(&contratos)?;
     let (anio, mes_actual, _) = crate::texto::partes(&hoy).context("fecha inválida")?;
+    // El portal del OECE rechaza las descargas desde algunos servidores (por
+    // ejemplo, los de GitHub). Si un mes falla y ya hay una copia anterior, se
+    // usa esa copia; `contratos/fecha.txt` dice de qué día son los datos.
+    let mut completos = true;
     for a in [ANIO - 1, ANIO] {
         for m in 1..=12usize {
             if a as i64 == anio && m > mes_actual {
                 break;
             }
             let url = format!("https://contratacionesabiertas.oece.gob.pe/api/v1/file/seace_v3/csv/{a}/{m:02}/es");
-            archivo(&url, &contratos.join(format!("{a}-{m:02}.zip")))?;
+            let destino = contratos.join(format!("{a}-{m:02}.zip"));
+            if !completos && destino.exists() {
+                continue; // el portal no responde: no insistir mes por mes
+            }
+            if let Err(e) = archivo(&url, &destino) {
+                if !destino.exists() {
+                    return Err(e.context("el OECE no responde y no hay una copia anterior de los contratos"));
+                }
+                println!("  aviso: no pude actualizar los contratos ({e:#}); uso la copia anterior");
+                completos = false;
+            }
         }
+    }
+    if completos {
+        fs::write(contratos.join("fecha.txt"), &hoy)?;
     }
 
     // Integrantes de consorcios (CONOSCE, OECE). La carpeta "67ae6c4a" de la

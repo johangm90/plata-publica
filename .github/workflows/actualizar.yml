@@ -26,6 +26,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Compilar y probar
         run: cargo test --release && cargo build --release
+      # El portal de contratos del OECE rechaza las descargas desde GitHub: se parte
+      # de la última copia subida con scripts/subir-contratos.sh.
+      - name: Traer la copia de contratos
+        run: |
+          mkdir -p data/raw/nacional/contratos
+          gh release download datos-oece --dir data/raw/nacional/contratos --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
       - name: Bajar los datos oficiales
         run: ./target/release/plata bajar
       - name: Generar el sitio
