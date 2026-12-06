@@ -170,6 +170,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
     }
 
     let mut peso = escribir(dist, "", &portada(pais, &orden, &hoy))?;
+    peso += escribir(dist, "como-leer", &pagina_guia(&hoy))?;
     for (i, r) in orden.iter().enumerate() {
         let s = r.depto.slug;
         peso += escribir(dist, s, &pagina_region(r, i + 1, orden.len(), &por_obra, consorcios, &hoy))?;
@@ -248,19 +249,10 @@ fn armar(p: Pagina, hoy: &Hoy) -> String {
     h.push_str(&p.cuerpo.replace("S/ ", "S/\u{a0}"));
     write!(
         h,
-        "</main><footer><p>Cifras del Ministerio de Economía y Finanzas, tomadas de su \
-<a href=\"https://datosabiertos.mef.gob.pe/\">portal de datos abiertos</a> el {}. \
+        "</main><footer><p>Datos oficiales del MEF, el OECE, el JNE y el INEI. Los del MEF se tomaron el {}. \
 {NOMBRE} es un proyecto ciudadano independiente: no pertenece al Estado.</p>\
-<details><summary>Cómo leer estas cifras</summary>\
-<p><b>Presupuesto</b> es la plata disponible para el año: lo aprobado al inicio más lo que se añadió después. El MEF lo llama PIM.</p>\
-<p><b>Gastado</b> es lo que ya se recibió y debe pagarse: obras avanzadas, compras entregadas, sueldos del mes. El MEF lo llama devengado.</p>\
-<p><b>Va bien, va regular o va lento</b> compara lo gastado con el tiempo transcurrido. Hoy ya pasó el {a}% del año: «va bien» es haber gastado al menos {b}% y «va lento» es estar por debajo de {l}%. Es una guía, no una nota: gastar rápido no siempre es gastar bien.</p>\
-<p>Las cifras de una región suman todo lo que el Estado gasta dentro de ella: ministerios, gobierno regional y municipalidades.</p>\
-</details></footer>",
+<p><a href=\"{raiz}como-leer/\">Cómo leer estas cifras y de dónde salen</a></p></footer>",
         fecha_larga(hoy.fecha),
-        a = hoy.anio_pct,
-        b = hoy.anio_pct.saturating_sub(10),
-        l = hoy.anio_pct.saturating_sub(25),
     )
     .unwrap();
     if let Some((activa, base)) = p.tabs {
@@ -673,6 +665,77 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
             tabs: None,
             cuerpo: &c,
             guion: &format!("document.getElementById('r').onchange=e=>{{if(e.target.value)location.href=e.target.value}};const D={{{datos}}};{MAPA_JS}"),
+        },
+        hoy,
+    )
+}
+
+/// Explica las palabras, los límites de los datos y de dónde sale cada cosa.
+fn pagina_guia(hoy: &Hoy) -> String {
+    let (a, b, l) = (hoy.anio_pct, hoy.anio_pct.saturating_sub(10), hoy.anio_pct.saturating_sub(25));
+    let mut c = String::from("<h1>Cómo leer estas cifras</h1><p>Qué significa cada palabra, qué no dicen los datos y de dónde sale cada uno.</p><!--idx-->");
+    write!(
+        c,
+        "<div class=\"carta\" id=\"palabras\"><h2>Las palabras</h2><ul>\
+<li><b>Presupuesto</b><p class=\"sub\">La plata disponible para el año: lo aprobado al inicio más lo que se añadió después. Cambia durante el año. El MEF lo llama PIM.</p></li>\
+<li><b>Gastado</b><p class=\"sub\">Lo que ya se recibió y debe pagarse: obras avanzadas, compras entregadas, sueldos del mes. El MEF lo llama devengado.</p></li>\
+<li><b>S/ 80 de cada S/ 100</b><p class=\"sub\">Es el porcentaje gastado dicho en soles: de cada S/ 100 que la entidad tiene este año, ya gastó S/ 80.</p></li>\
+<li><b>Va bien, va regular, va lento</b><p class=\"sub\">Compara lo gastado con el tiempo transcurrido. Hoy ya pasó el {a}% del año: «va bien» es haber gastado al menos {b}%, y «va lento» es estar por debajo de {l}%.</p></li>\
+<li><b>Por persona</b><p class=\"sub\">El presupuesto dividido entre los habitantes que el INEI calcula para este año. Sirve para comparar lugares de distinto tamaño.</p></li>\
+<li><b>Obra: pagado y avance</b><p class=\"sub\">«Pagado» es cuánta plata del costo total ya se gastó. «Avance» es cuánto de la obra está hecho, según lo registra la propia entidad. Si se pagó mucho y se avanzó poco, vale la pena preguntar.</p></li>\
+<li><b>Contrato</b><p class=\"sub\">Un acuerdo firmado este año entre una entidad pública y una empresa o persona. Se muestra quién lo ganó, por cuánto y con qué tipo de concurso.</p></li>\
+<li><b>Consorcio</b><p class=\"sub\">Varias empresas que se juntan para ganar un contrato. Aquí se puede ver cuáles son.</p></li>\
+</ul></div>"
+    )
+    .unwrap();
+    c.push_str(
+        "<div class=\"carta\" id=\"cuidado\"><h2>Lo que las cifras no dicen</h2><ul>\
+<li><b>Gastar rápido no es gastar bien</b><p class=\"sub\">El ritmo de gasto es una guía, no una nota. Una entidad puede gastar todo y gastar mal, o ir lento por una buena razón.</p></li>\
+<li><b>No todo es del gobierno regional</b><p class=\"sub\">Las cifras de una región suman lo que gastan dentro de ella los ministerios, el gobierno regional y las municipalidades. Cada página lo separa en «¿Quién maneja la plata?».</p></li>\
+<li><b>Lima se cuenta distinto</b><p class=\"sub\">Los ministerios registran en Lima gasto que es de todo el país. Por eso, al comparar regiones, Lima va sin los ministerios.</p></li>\
+<li><b>Los resultados llegan con retraso</b><p class=\"sub\">La pobreza, la anemia o el acceso al agua salen de encuestas del INEI de uno o dos años atrás. Ponerlos junto al presupuesto de hoy ayuda a hacer preguntas, pero no prueba que una cosa cause la otra.</p></li>\
+<li><b>Algunos datos son poco precisos</b><p class=\"sub\">En regiones pequeñas las encuestas tienen pocos casos. Cuando el INEI lo advierte, la página lo dice.</p></li>\
+</ul></div>",
+    );
+    let fuentes: [(&str, String, (&str, &str)); 8] = [
+        ("Presupuesto y gasto", format!("Se actualiza cada noche. Datos al {}.", fecha_larga(hoy.fecha)), F_GASTO),
+        ("Obras", "Se actualiza cada noche. Costo, pagos y avance de cada inversión.".to_string(), F_OBRAS),
+        ("Contratos", format!("Datos al {}. Se actualizan a mano cada cierto tiempo, porque el portal no permite la descarga automática.", fecha_larga(hoy.contratos)), F_CONTRATOS),
+        ("Integrantes de consorcios", "Se actualiza cada noche.".to_string(), F_CONSORCIOS),
+        (
+            "Gobernadores y alcaldes",
+            if hoy.autoridades.fecha.is_empty() { "Cada noche se busca el archivo más reciente del JNE.".to_string() } else { format!("Cada noche se busca el archivo más reciente; el actual es del {}.", fecha_larga(&hoy.autoridades.fecha)) },
+            F_JNE,
+        ),
+        ("Población", "Proyección del INEI para cada distrito.".to_string(), F_POBLACION),
+        ("Pobreza", "Informe anual del INEI; sale cada mayo con el dato del año anterior.".to_string(), ("INEI, cifras de pobreza 2025", "https://www.gob.pe/institucion/inei/informes-publicaciones/8087825-cifras-de-pobreza-2025")),
+        ("Anemia, agua, luz y otros", "Series anuales del INEI por departamento: anemia, desnutrición, agua, luz, internet y analfabetismo.".to_string(), ("INEI, índice temático de estadísticas", "https://www.inei.gob.pe/estadisticas/indice-tematico/")),
+    ];
+    c.push_str("<div class=\"carta\" id=\"fuentes\"><h2>De dónde sale cada dato</h2><p class=\"sub\">Todo viene de fuentes oficiales y públicas. Cada bloque del sitio enlaza a la suya.</p><ul>");
+    for (que, nota, (nombre, url)) in fuentes {
+        write!(c, "<li><b>{que}</b><p class=\"sub\">{nota}</p><p class=\"sub\"><a href=\"{url}\">{nombre}</a></p></li>").unwrap();
+    }
+    write!(
+        c,
+        "</ul><p class=\"sub\">El total del país y el de cada región se compararon con la <a href=\"{}\">{}</a> y coinciden. Los contratos no se han contrastado con una segunda fuente.</p></div>",
+        F_CONSULTA.1, F_CONSULTA.0
+    )
+    .unwrap();
+    c.push_str(
+        "<div class=\"carta\" id=\"quien\"><h2>Quién hace este sitio</h2>\
+<p>Es un proyecto ciudadano independiente. No pertenece al Estado ni a ningún partido, y no recibe plata de ninguno.</p>\
+<p>No pide registro ni usa cookies. El programa que arma el sitio es abierto: cualquiera puede revisarlo, copiarlo o avisar de un error.</p>\
+<p><a class=\"boton\" href=\"https://github.com/johangm90/plata-publica\">Ver el código o avisar de un error</a></p></div>",
+    );
+    let c = con_indice(c, &[("palabras", "Las palabras"), ("cuidado", "Lo que no dicen"), ("fuentes", "De dónde salen"), ("quien", "Quién lo hace")]);
+    armar(
+        Pagina {
+            titulo: &format!("Cómo leer las cifras de {NOMBRE} y de dónde salen"),
+            descripcion: "Qué significan presupuesto, gastado y avance, qué no dicen los datos y de qué fuente oficial sale cada uno.",
+            raiz: "../",
+            tabs: None,
+            cuerpo: &c,
+            guion: "",
         },
         hoy,
     )
