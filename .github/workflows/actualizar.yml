@@ -13,8 +13,9 @@ concurrency:
   group: actualizar
   cancel-in-progress: false
 
+# Escribir: para guardar el resumen del año en una publicación (release) del repositorio.
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   publicar:
@@ -35,10 +36,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+      # Resumen de cada año (presupuesto y gasto por mes): es lo que permite comparar
+      # con el año pasado sin volver a bajar su archivo completo.
+      - name: Traer los resúmenes de años anteriores
+        run: gh release download datos-resumen --dir data/raw/nacional --clobber || echo "todavía no hay resúmenes guardados"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
       - name: Bajar los datos oficiales
         run: ./target/release/plata bajar
       - name: Generar el sitio
         run: ./target/release/plata generar
+      - name: Guardar los resúmenes
+        run: gh release upload datos-resumen data/raw/nacional/resumen-*.txt --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
       - name: Publicar en Cloudflare Pages
         run: npx --yes wrangler@4 pages deploy dist --project-name platapublica --branch main --commit-dirty=true
         env:

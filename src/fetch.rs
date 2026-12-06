@@ -5,9 +5,29 @@
 use anyhow::{Context, Result};
 use std::{fs, io, path::Path, time::Duration};
 
-/// Año fiscal que se publica. Al cambiar de año basta actualizar este número:
-/// el MEF nombra el archivo de gasto con el año.
-pub const ANIO: u16 = 2026;
+use std::sync::atomic::{AtomicU16, Ordering};
+
+/// Año fiscal que se publica. Lo decide `bajar`: el año en curso en Lima si el
+/// MEF ya publicó su archivo de gasto, o el anterior mientras no lo haya hecho.
+static ANIO_FISCAL: AtomicU16 = AtomicU16::new(0);
+
+pub fn anio() -> u16 {
+    ANIO_FISCAL.load(Ordering::Relaxed)
+}
+
+pub fn fijar_anio(a: u16) {
+    ANIO_FISCAL.store(a, Ordering::Relaxed);
+}
+
+/// Para escribir el año dentro de un texto: `format!("Presupuesto {ANIO}")`.
+pub struct Anio;
+pub const ANIO: Anio = Anio;
+
+impl std::fmt::Display for Anio {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}", anio())
+    }
+}
 
 const BASE: &str = "https://fs.datosabiertos.mef.gob.pe/datastorefiles";
 const AGENTE: &str = "plata-publica/0.1 (sitio ciudadano hecho con datos abiertos)";
@@ -18,6 +38,17 @@ pub fn bajar(dir: &Path) -> Result<()> {
     // El MEF reescribe este archivo cada día; si se baja mientras lo está subiendo
     // llega a medias. Se comprueba que el zip abra y, si no, se espera y se reintenta.
     let gasto = dir.join("gasto.zip");
+    let hoy = crate::texto::hoy_en_lima();
+    let (anio_actual, mes_actual, _) = crate::texto::partes(&hoy).context("fecha inválida")?;
+    // En los primeros días de enero el archivo del año nuevo todavía no existe:
+    // se sigue con el del año anterior hasta que aparezca.
+    let nuevo = format!("{BASE}/{anio_actual}-Gasto-Diario.zip");
+    let existe = !matches!(agente().head(&nuevo).call(), Err(ureq::Error::Status(404, _)));
+    fijar_anio(if existe { anio_actual as u16 } else { anio_actual as u16 - 1 });
+    if !existe {
+        println!("  aviso: el MEF aún no publica el gasto de {anio_actual}; sigo con {ANIO}");
+    }
+    fs::write(dir.join("anio.txt"), anio().to_string())?;
     let mut intento = 1;
     loop {
         archivo(&format!("{BASE}/{ANIO}-Gasto-Diario.zip"), &gasto)?;
@@ -31,22 +62,30 @@ pub fn bajar(dir: &Path) -> Result<()> {
     }
     // "Detalle de inversiones" de Invierte.pe.
     archivo(&format!("{BASE}/DETALLE_INVERSIONES.csv"), &dir.join("inversiones.csv"))?;
-    let hoy = crate::texto::hoy_en_lima();
     fs::write(dir.join("fecha.txt"), &hoy)?;
+
+    // El año anterior se sigue ajustando unos meses después de cerrar (pagos de
+    // diciembre que se registran tarde): hasta marzo se vuelve a bajar para que
+    // su resumen quede con las cifras finales.
+    let anterior = dir.join("gasto-anterior.zip");
+    if anio() as i64 == anio_actual && mes_actual <= 3 {
+        if let Err(e) = archivo(&format!("{BASE}/{}-Gasto-Diario.zip", anio() - 1), &anterior) {
+            println!("  aviso: no pude bajar el gasto del año anterior ({e:#})");
+        }
+    }
 
     // Contrataciones abiertas del OECE: un zip por mes de convocatoria. Se bajan
     // el año anterior y el actual porque un proceso convocado el año pasado
     // puede firmar su contrato este año.
     let contratos = dir.join("contratos");
     fs::create_dir_all(&contratos)?;
-    let (anio, mes_actual, _) = crate::texto::partes(&hoy).context("fecha inválida")?;
     // El portal del OECE rechaza las descargas desde algunos servidores (por
     // ejemplo, los de GitHub). Si un mes falla y ya hay una copia anterior, se
     // usa esa copia; `contratos/fecha.txt` dice de qué día son los datos.
     let mut completos = true;
-    for a in [ANIO - 1, ANIO] {
+    for a in [anio() - 1, anio()] {
         for m in 1..=12usize {
-            if a as i64 == anio && m > mes_actual {
+            if a as i64 == anio_actual && m > mes_actual {
                 break;
             }
             let url = format!("https://contratacionesabiertas.oece.gob.pe/api/v1/file/seace_v3/csv/{a}/{m:02}/es");
@@ -72,7 +111,7 @@ pub fn bajar(dir: &Path) -> Result<()> {
     // la dirección nueva en bi.seace.gob.pe (Proveedores y Consorcios).
     let consorcios = dir.join("consorcios");
     fs::create_dir_all(&consorcios)?;
-    for a in [ANIO - 1, ANIO] {
+    for a in [anio() - 1, anio()] {
         let url = format!("https://conosce.osce.gob.pe/buscador/assets/67ae6c4a/reportes/consorcios/{a}/CONSORCIO{a}_0.xlsx");
         archivo(&url, &consorcios.join(format!("{a}.xlsx")))?;
     }

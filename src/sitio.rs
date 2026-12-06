@@ -5,7 +5,8 @@ use crate::autoridades::{Autoridad, Autoridades};
 use crate::consorcios::Consorcios;
 use crate::contratos::{Contrato, Contratos};
 use crate::deptos::Depto;
-use crate::fetch::ANIO;
+use crate::fetch::{anio, ANIO};
+use crate::resumen::{Cierre, Resumen};
 use crate::gasto::{Gasto, Monto, Municipalidad};
 use crate::obras::{Obra, Obras};
 use crate::paralizadas::{Paralizada, Paralizadas};
@@ -135,13 +136,17 @@ struct Hoy<'a> {
     sancionados: &'a Sancionados,
     /// RUC -> nombre, de los proveedores que aparecen en los contratos.
     proveedores: &'a HashMap<String, String>,
+    /// Cómo terminó el año anterior cada región y municipalidad.
+    anterior: &'a Resumen,
+    /// El año que se muestra ya terminó (el MEF todavía no publica el siguiente).
+    cerrado: bool,
     mes: usize,
     /// Porcentaje del año que ya transcurrió.
     anio_pct: u32,
     dias_restantes: i64,
 }
 
-pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, sancionados: &Sancionados, proveedores: &HashMap<String, String>, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
+pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, sancionados: &Sancionados, proveedores: &HashMap<String, String>, anterior: &Resumen, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
@@ -152,14 +157,21 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
     fs::write(dist.join("letra.woff2"), include_bytes!("../static/letra.woff2"))?;
     fs::write(dist.join("_headers"), include_str!("../static/_headers"))?;
 
-    let (dia, total) = dia_del_anio(fecha).unwrap_or((365, 365));
+    let (mut dia, total) = dia_del_anio(fecha).unwrap_or((365, 365));
+    // Primeros días de enero: el MEF aún no publica el año nuevo y se sigue mostrando el anterior, ya completo.
+    let cerrado = partes(fecha).is_some_and(|p| p.0 > anio() as i64);
+    if cerrado {
+        dia = total;
+    }
     let hoy = Hoy {
+        cerrado,
         fecha,
         contratos: fecha_contratos,
         autoridades,
         paralizadas,
         sancionados,
         proveedores,
+        anterior,
         mes: partes(fecha).map(|p| p.1).unwrap_or(12),
         anio_pct: (100 * dia / total) as u32,
         dias_restantes: total - dia,
@@ -366,6 +378,26 @@ fn chip(gastado_pct: u32, hoy: &Hoy) -> String {
     format!("<span class=\"chip {clase}\">{}{texto}</span>", icono(ic))
 }
 
+/// Comparación con el año anterior: cuánto llevaba a esta fecha y en cuánto cerró.
+fn anio_pasado(clave: &str, gastado_pct: u32, hoy: &Hoy) -> String {
+    let Some(c) = hoy.anterior.get(clave).filter(|c: &&Cierre| c.presupuesto > 0.0) else { return String::new() };
+    let Some((a, m, d)) = (if hoy.cerrado { Some((anio() as i64, 12, 31)) } else { partes(hoy.fecha) }) else { return String::new() };
+    let dias = [31, if a % 4 == 0 { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+    let (entonces, cierre) = (pct(c.hasta(m, d, dias), c.presupuesto), pct(c.gastado(), c.presupuesto));
+    let antes = anio() - 1;
+    if hoy.cerrado {
+        return format!("<p class=\"sub\">El año anterior, {antes}, terminó en S/ {cierre} de cada S/ 100.</p>");
+    }
+    let ritmo = match gastado_pct as i64 - entonces as i64 {
+        d if d >= 3 => "Este año va más rápido.",
+        d if d <= -3 => "Este año va más lento.",
+        _ => "Este año va parecido.",
+    };
+    format!(
+        "<p class=\"sub\">A esta fecha de {antes} iba en S/ {entonces} de cada S/ 100 y terminó ese año en S/ {cierre}. {ritmo}</p>"
+    )
+}
+
 fn barra(porcentaje: u32) -> String {
     format!("<div class=\"b\"><i style=\"width:{}%\"></i></div>", porcentaje.min(100))
 }
@@ -524,7 +556,7 @@ fn gobierno(r: &Region, hoy: &Hoy) -> String {
     h.push_str("</ul>");
     if let Some((anio, _, _)) = partes(&g.hasta) {
         write!(h, "<p class=\"sub\">Su periodo termina el {}.", fecha_larga(&g.hasta)).unwrap();
-        if anio == ANIO as i64 {
+        if anio == crate::fetch::anio() as i64 {
             h.push_str(" Las autoridades elegidas para el periodo siguiente aparecerán aquí cuando el JNE las publique.");
         }
         h.push_str("</p>");
@@ -868,7 +900,7 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
         c,
         "</div><div class=\"carta\"><p class=\"sub\">Todo el Perú, al {}</p><p class=\"grande\">El Estado gastó S/ {p} de cada S/ 100</p>{}{}</div>",
         fecha_larga(hoy.fecha),
-        medidor(p, hoy),
+        format!("{}{}", medidor(p, hoy), anio_pasado("pais", p, hoy)),
         format!("{}{}", trio(&pais.total), fuente(&[F_GASTO, F_CONSULTA]))
     )
     .unwrap();
@@ -936,7 +968,7 @@ fn pagina_guia(hoy: &Hoy) -> String {
 <li><b>Algunos datos son poco precisos</b><p class=\"sub\">En regiones pequeñas las encuestas tienen pocos casos. Cuando el INEI lo advierte, la página lo dice.</p></li>\
 </ul></div>",
     );
-    let fuentes: [(&str, String, (&str, &str)); 11] = [
+    let fuentes: [(&str, String, (&str, &str)); 12] = [
         ("Presupuesto y gasto", format!("Se actualiza cada noche. Datos al {}.", fecha_larga(hoy.fecha)), F_GASTO),
         ("Obras", "Se actualiza cada noche. Costo, pagos y avance de cada inversión.".to_string(), F_OBRAS),
         ("Contratos", format!("Datos al {}. Se actualizan a mano cada cierto tiempo, porque el portal no permite la descarga automática.", fecha_larga(hoy.contratos)), F_CONTRATOS),
@@ -957,6 +989,11 @@ fn pagina_guia(hoy: &Hoy) -> String {
             F_SANCIONADOS,
         ),
         ("Penalidades a contratistas", "Las que cada entidad registró en el sistema de contrataciones; el OECE renueva el archivo cada semana.".to_string(), F_PENALIDADES),
+        (
+            "Año pasado",
+            format!("La comparación con {} sale del mismo archivo de gasto del MEF de ese año. El MEF publica totales por mes, así que «a esta fecha» es una aproximación: los meses completos más la parte proporcional del mes en curso, sobre el presupuesto con que cerró ese año.", anio() - 1),
+            F_GASTO,
+        ),
         ("Población", "Proyección del INEI para cada distrito.".to_string(), F_POBLACION),
         ("Pobreza", "Informe anual del INEI; sale cada mayo con el dato del año anterior.".to_string(), ("INEI, cifras de pobreza 2025", "https://www.gob.pe/institucion/inei/informes-publicaciones/8087825-cifras-de-pobreza-2025")),
         ("Anemia, agua, luz y otros", "Series anuales del INEI por departamento: anemia, desnutrición, agua, luz, internet y analfabetismo.".to_string(), ("INEI, índice temático de estadísticas", "https://www.inei.gob.pe/estadisticas/indice-tematico/")),
@@ -1007,9 +1044,10 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         c,
         "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO}, al {}</p><p class=\"grande\">Gastó S/ {p} de cada S/ 100</p>{}{}<p class=\"sub\">{}</p>",
         fecha_larga(hoy.fecha),
-        medidor(p, hoy),
+        format!("{}{}", medidor(p, hoy), anio_pasado(&format!("d{}", r.depto.codigo), p, hoy)),
         trio(&g.total),
         match hoy.dias_restantes {
+            0 if hoy.cerrado => format!("El año {ANIO} ya terminó. Estas cifras se siguen ajustando unas semanas; las de {} aparecerán cuando el MEF las publique.", anio() + 1),
             0 => "Hoy es el último día del año.".to_string(),
             1 => "Queda 1 día para que termine el año.".to_string(),
             n => format!("Quedan {n} días para que termine el año."),
@@ -1438,7 +1476,7 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         chip(p, hoy),
         esc(&nombre_propio(&m.provincia))
     );
-    write!(c, "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO}, al {}</p><p class=\"grande\">Gastó S/ {p} de cada S/ 100</p>{}{}", fecha_larga(hoy.fecha), medidor(p, hoy), trio(&m.total)).unwrap();
+    write!(c, "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO}, al {}</p><p class=\"grande\">Gastó S/ {p} de cada S/ 100</p>{}{}", fecha_larga(hoy.fecha), format!("{}{}", medidor(p, hoy), anio_pasado(&format!("m{}", m.ejecutora), p, hoy)), trio(&m.total)).unwrap();
     // La provincial atiende a toda la provincia; la distrital, a su distrito.
     let (ubigeo, de_donde) = if provincial { (format!("{}00", &m.ubigeo[..4.min(m.ubigeo.len())]), "de la provincia") } else { (m.ubigeo.clone(), "del distrito") };
     if let Some(h) = habitantes(&ubigeo).filter(|h| *h > 0) {
@@ -1954,7 +1992,7 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
         plural(lista.len(), "contrato", "contratos"),
         soles(total),
         fecha_larga(hoy.contratos),
-        ANIO - 1,
+        anio() - 1,
     )
     .unwrap();
 

@@ -35,6 +35,8 @@ pub struct Municipalidad {
     pub total: Monto,
     pub funciones: HashMap<String, Monto>,
     pub tipos: HashMap<String, Monto>,
+    /// Gastado en cada mes; el índice 0 es enero.
+    pub meses: [f64; 12],
 }
 
 /// El gasto dentro de un territorio: una región o todo el país.
@@ -175,6 +177,9 @@ pub fn leer(zip: &Path) -> Result<Pais> {
                         muni.total.sumar(pim, dev);
                         sumar_en(&mut muni.funciones, txt(c_funcion), pim, dev);
                         sumar_en(&mut muni.tipos, txt(c_generica), pim, dev);
+                        if (1..=12).contains(&mes) {
+                            muni.meses[mes - 1] += dev;
+                        }
                     }
                 }
                 _ => {}

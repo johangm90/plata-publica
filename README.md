@@ -72,6 +72,13 @@ llevar su enlace.
 - **Penalidades a contratistas**: OECE (CONOSCE), `reportes/penalidades/penalidades.csv`.
   No trae región: cada penalidad se ubica por la sede de la entidad que la
   aplicó, buscando su nombre entre los compradores de los contratos.
+- **Cambio de año y comparación con el año pasado**: no hay que tocar nada el
+  1 de enero. `plata bajar` usa el año en curso en Lima si el MEF ya publicó su
+  archivo de gasto, y si no, sigue con el anterior. `plata generar` guarda
+  `resumen-AAAA.txt` (presupuesto y gasto por mes del país, cada región y cada
+  municipalidad); la publicación automática lo conserva en la release
+  `datos-resumen`. Hasta marzo se vuelve a bajar el archivo del año anterior
+  para que su resumen quede con las cifras finales.
 - **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
   que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
   que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se
