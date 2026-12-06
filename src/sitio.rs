@@ -169,23 +169,63 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
         por_obra.entry(c.cui.as_str()).or_default().push(c);
     }
 
-    let mut peso = escribir(dist, "", &portada(pais, &orden, &hoy))?;
-    peso += escribir(dist, "como-leer", &pagina_guia(&hoy))?;
+    let mut peso = escribir(dist, "", &portada(pais, &orden, &hoy), &[])?;
+    peso += escribir(dist, "como-leer", &pagina_guia(&hoy), &["Cómo leer estas cifras"])?;
+    let mut rutas = vec![String::new(), "como-leer/".to_string()];
     for (i, r) in orden.iter().enumerate() {
-        let s = r.depto.slug;
-        peso += escribir(dist, s, &pagina_region(r, i + 1, orden.len(), &por_obra, consorcios, &hoy))?;
-        peso += escribir(dist, &format!("{s}/municipalidades"), &pagina_municipalidades(r, &hoy))?;
-        peso += escribir(dist, &format!("{s}/obras"), &pagina_obras(r, &por_obra, &hoy))?;
-        peso += escribir(dist, &format!("{s}/contratos"), &pagina_contratos(r, consorcios, &hoy))?;
+        let (s, n) = (r.depto.slug, r.depto.nombre);
+        peso += escribir(dist, s, &pagina_region(r, i + 1, orden.len(), &por_obra, consorcios, &hoy), &[n])?;
+        peso += escribir(dist, &format!("{s}/municipalidades"), &pagina_municipalidades(r, &hoy), &[n, "Municipalidades"])?;
+        peso += escribir(dist, &format!("{s}/obras"), &pagina_obras(r, &por_obra, &hoy), &[n, "Obras"])?;
+        peso += escribir(dist, &format!("{s}/contratos"), &pagina_contratos(r, consorcios, &hoy), &[n, "Contratos"])?;
+        rutas.extend([format!("{s}/"), format!("{s}/municipalidades/"), format!("{s}/obras/"), format!("{s}/contratos/")]);
     }
-    println!("{} páginas, {} KB en total", 1 + 4 * orden.len(), peso / 1024);
+    // Para los buscadores: la lista de páginas y la fecha de los datos.
+    let mut mapa = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
+    for ruta in &rutas {
+        write!(mapa, "<url><loc>{SITIO}{ruta}</loc><lastmod>{fecha}</lastmod></url>").unwrap();
+    }
+    mapa.push_str("</urlset>");
+    fs::write(dist.join("sitemap.xml"), mapa)?;
+    fs::write(dist.join("robots.txt"), format!("User-agent: *\nAllow: /\nSitemap: {SITIO}sitemap.xml\n"))?;
+    let perdida = armar(
+        Pagina {
+            titulo: &format!("Página no encontrada | {NOMBRE}"),
+            descripcion: "Esta página no existe.",
+            raiz: "/",
+            tabs: None,
+            cuerpo: "<h1>Esta página no existe</h1><p>Puede que la dirección esté mal escrita o que la página haya cambiado de lugar.</p><p><a class=\"boton comp\" href=\"/\">Ir al mapa de regiones</a></p>",
+            guion: "",
+        },
+        &hoy,
+    );
+    fs::write(dist.join("404.html"), perdida.replace("<link rel=\"canonical\" href=\"<!--url-->\">", "<meta name=\"robots\" content=\"noindex\">").replace("<!--url-->", SITIO).replace("<!--ld-->", ""))?;
+    println!("{} páginas, {} KB en total", rutas.len(), peso / 1024);
     Ok(())
 }
 
-fn escribir(dist: &Path, carpeta: &str, html: &str) -> Result<usize> {
+/// Guarda una página. `migas` es el camino desde la portada (nombre de cada nivel),
+/// que se publica como datos estructurados para los buscadores.
+fn escribir(dist: &Path, carpeta: &str, html: &str, migas: &[&str]) -> Result<usize> {
     let dir = dist.join(carpeta);
     fs::create_dir_all(&dir)?;
-    fs::write(dir.join("index.html"), html)?;
+    let url = if carpeta.is_empty() { SITIO.to_string() } else { format!("{SITIO}{carpeta}/") };
+    let ld = if carpeta.is_empty() {
+        format!(
+            "<script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":\"{NOMBRE}\",\"url\":\"{SITIO}\",\"inLanguage\":\"es-PE\",\"description\":\"El presupuesto público del Perú en simple, región por región, con datos oficiales.\"}}</script>"
+        )
+    } else {
+        // Inicio > Arequipa > Obras: cada nivel es un tramo más de la carpeta.
+        let mut items = format!("{{\"@type\":\"ListItem\",\"position\":1,\"name\":\"Inicio\",\"item\":\"{SITIO}\"}}");
+        let mut ruta = String::new();
+        for (i, (tramo, nombre)) in carpeta.split('/').zip(migas).enumerate() {
+            write!(ruta, "{tramo}/").unwrap();
+            write!(items, ",{{\"@type\":\"ListItem\",\"position\":{},\"name\":\"{}\",\"item\":\"{SITIO}{ruta}\"}}", i + 2, nombre.replace('"', "")).unwrap();
+        }
+        format!("<script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{items}]}}</script>")
+    };
+    let html = html.replace("<!--url-->", &url).replace("<!--ld-->", &ld);
+    fs::write(dir.join("index.html"), &html)?;
     Ok(html.len())
 }
 
@@ -222,6 +262,7 @@ fn armar(p: Pagina, hoy: &Hoy) -> String {
 <link rel=\"manifest\" href=\"{raiz}manifest.webmanifest\">\
 <link rel=\"icon\" href=\"{raiz}icono.svg\" type=\"image/svg+xml\">\
 <link rel=\"apple-touch-icon\" href=\"{raiz}icono-180.png\">\
+<link rel=\"canonical\" href=\"<!--url-->\"><meta property=\"og:url\" content=\"<!--url-->\"><meta property=\"og:locale\" content=\"es_PE\"><!--ld-->\
 <meta property=\"og:type\" content=\"website\"><meta property=\"og:site_name\" content=\"{NOMBRE}\">\
 <meta property=\"og:title\" content=\"{}\"><meta property=\"og:description\" content=\"{}\">\
 <meta property=\"og:image\" content=\"{SITIO}compartir.png\"><meta property=\"og:image:width\" content=\"1200\"><meta property=\"og:image:height\" content=\"630\">\
@@ -659,8 +700,8 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
     c.push_str("</ol></div>");
     armar(
         Pagina {
-            titulo: &format!("{NOMBRE}: cómo se gasta la plata de tu región"),
-            descripcion: "El presupuesto público del Perú en simple: cuánto tiene cada región, cuánto ha gastado, cómo van sus obras y qué resultados se ven.",
+            titulo: &format!("{NOMBRE}: presupuesto y gasto público del Perú, región por región"),
+            descripcion: &format!("El presupuesto público del Perú {ANIO} en simple: cuánto tiene cada región, cuánto ha gastado, cómo van sus obras, quién gobierna y qué resultados se ven. Con datos oficiales."),
             raiz: "./",
             tabs: None,
             cuerpo: &c,
@@ -905,9 +946,9 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
     let c = con_indice(c, &[("gobierno", "Quién gobierna"), ("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
     armar(
         Pagina {
-            titulo: &format!("{nombre}: cuánto tiene y cuánto ha gastado en {ANIO}"),
+            titulo: &format!("Presupuesto de {nombre} {ANIO}: cuánto tiene y cuánto ha gastado"),
             descripcion: &format!(
-                "{nombre} gastó {} de {} en {ANIO}. Mira quién lo gasta, en qué y cómo van las obras.",
+                "{nombre} gastó {} de {} de su presupuesto público {ANIO}. Mira quién gobierna, quién gasta la plata, en qué, cómo van las obras y qué resultados se ven.",
                 soles(g.total.gastado),
                 soles(g.total.presupuesto)
             ),
@@ -951,8 +992,8 @@ fn pagina_municipalidades(r: &Region, hoy: &Hoy) -> String {
     write!(c, "</ul>{}</div>", fuente(&[F_GASTO, F_POBLACION, F_JNE])).unwrap();
     armar(
         Pagina {
-            titulo: &format!("Municipalidades de {nombre}: presupuesto y gasto {ANIO}"),
-            descripcion: &format!("Cuánto tiene y cuánto ha gastado cada municipalidad de {nombre} en {ANIO}."),
+            titulo: &format!("Municipalidades de {nombre}: presupuesto, gasto y alcaldes {ANIO}"),
+            descripcion: &format!("Cuánto presupuesto tiene, cuánto ha gastado y quién es el alcalde de cada municipalidad de {nombre} en {ANIO}. Busca tu distrito."),
             raiz: "../../",
             tabs: Some((Tab::Municipios, "../")),
             cuerpo: &c,
@@ -987,7 +1028,7 @@ fn pagina_obras(r: &Region, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy)
     .unwrap();
     armar(
         Pagina {
-            titulo: &format!("Obras de {nombre}: costo y avance en {ANIO}"),
+            titulo: &format!("Obras públicas de {nombre} {ANIO}: costo, pagos y avance"),
             descripcion: &format!("Las obras públicas más grandes de {nombre}: cuánto cuestan, cuánto se ha pagado y cuánto han avanzado."),
             raiz: "../../",
             tabs: Some((Tab::Obras, "../")),
@@ -1345,7 +1386,7 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
     let c = con_indice(c, &[("como", "Cómo se eligió"), ("empresas", "Empresas"), ("consorcios", "En varios consorcios"), ("entidades", "Entidades"), ("lista", "Los contratos")]);
     armar(
         Pagina {
-            titulo: &format!("Contratos de {nombre} en {ANIO}: empresas y entidades"),
+            titulo: &format!("Contratos del Estado en {nombre} {ANIO}: empresas y montos"),
             descripcion: &format!("Qué empresas contratan con las entidades públicas de {nombre}, por cuánto y cómo fueron elegidas."),
             raiz: "../../",
             tabs: Some((Tab::Contratos, "../")),
