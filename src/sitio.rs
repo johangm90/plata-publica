@@ -18,6 +18,8 @@ use std::{
 };
 
 const NOMBRE: &str = "Plata Pública";
+/// Dirección pública del sitio: hace falta completa para la vista previa al compartir.
+const SITIO: &str = "https://plata-publica.pages.dev/";
 const CSS: &str = include_str!("../static/estilo.css");
 const FILTRO: &str = include_str!("../static/filtro.js");
 /// Contorno de cada departamento: "ancho alto" y luego "código|x|y|trazo".
@@ -134,6 +136,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
+    fs::write(dist.join("compartir.png"), include_bytes!("../static/compartir.png"))?;
     fs::write(dist.join("icono-180.png"), include_bytes!("../static/icono-180.png"))?;
     fs::write(dist.join("icono-512.png"), include_bytes!("../static/icono-512.png"))?;
     fs::write(dist.join("manifest.webmanifest"), include_str!("../static/manifest.webmanifest"))?;
@@ -218,8 +221,14 @@ fn armar(p: Pagina, hoy: &Hoy) -> String {
 <link rel=\"manifest\" href=\"{raiz}manifest.webmanifest\">\
 <link rel=\"icon\" href=\"{raiz}icono.svg\" type=\"image/svg+xml\">\
 <link rel=\"apple-touch-icon\" href=\"{raiz}icono-180.png\">\
+<meta property=\"og:type\" content=\"website\"><meta property=\"og:site_name\" content=\"{NOMBRE}\">\
+<meta property=\"og:title\" content=\"{}\"><meta property=\"og:description\" content=\"{}\">\
+<meta property=\"og:image\" content=\"{SITIO}compartir.png\"><meta property=\"og:image:width\" content=\"1200\"><meta property=\"og:image:height\" content=\"630\">\
+<meta name=\"twitter:card\" content=\"summary_large_image\">\
 <link rel=\"preload\" href=\"{raiz}letra.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\
 <style>@font-face{{font-family:B;src:url({raiz}letra.woff2) format(\"woff2\");font-weight:700;font-display:swap}}",
+        esc(p.titulo),
+        esc(p.descripcion),
         esc(p.titulo),
         esc(p.descripcion)
     )
@@ -278,6 +287,11 @@ fn armar(p: Pagina, hoy: &Hoy) -> String {
 }
 
 /// Referencia a un ícono; `armar` añade al final su dibujo una sola vez por página.
+/// Codifica un texto para ponerlo en una dirección web.
+fn para_url(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
 fn icono(nombre: &str) -> String {
     format!("<svg class=\"ic\" aria-hidden=\"true\"><use href=\"#i-{nombre}\"/></svg>")
 }
@@ -340,7 +354,17 @@ fn fila(nombre: &str, m: &Monto, extra: &str, busqueda: Option<&str>) -> String 
 /// El alcalde de una municipalidad, si el archivo del JNE lo trae y sigue en el cargo.
 fn alcalde_de<'a>(m: &Municipalidad, depto: &str, hoy: &Hoy<'a>) -> Option<&'a Autoridad> {
     let provincial = m.nombre.contains("PROVINCIAL") || m.nombre.contains("METROPOLITANA");
-    hoy.autoridades.alcalde(depto, &m.provincia, if provincial { "" } else { &m.distrito }).filter(|a| a.vigente(hoy.fecha))
+    if provincial {
+        return hoy.autoridades.alcalde(depto, &m.provincia, &[]).filter(|a| a.vigente(hoy.fecha));
+    }
+    // El distrito según su columna y según el nombre de la municipalidad («… DE HEROES ALBARRACIN - CHUCATAMANI»).
+    let del_nombre = m.nombre.trim().trim_start_matches("MUNICIPALIDAD DISTRITAL DE ").trim_start_matches("MUNICIPALIDAD DISTRITAL ");
+    let sin_capital = del_nombre.split(" - ").next().unwrap_or(del_nombre);
+    let hallado = hoy.autoridades.alcalde(depto, &m.provincia, &[&m.distrito, del_nombre, sin_capital]);
+    if hallado.is_none() && std::env::var("PLATA_DEPURAR").is_ok() {
+        eprintln!("sin alcalde: {depto} | {} | {} | {}", m.provincia, m.distrito, m.nombre);
+    }
+    hallado.filter(|a| a.vigente(hoy.fecha))
 }
 
 fn fila_municipalidad(m: &Municipalidad, depto: &str, hoy: &Hoy, con_busqueda: bool) -> String {
@@ -388,7 +412,7 @@ fn gobierno(r: &Region, hoy: &Hoy) -> String {
     let depto = r.depto.mef;
     let vigente = |a: &&Autoridad| a.vigente(hoy.fecha);
     let (gob, vice) = (aut.gobernador(depto).filter(vigente), aut.vicegobernador(depto).filter(vigente));
-    let metropolitano = if es_lima(r) { aut.alcalde(depto, "LIMA", "").filter(vigente) } else { None };
+    let metropolitano = if es_lima(r) { aut.alcalde(depto, "LIMA", &[]).filter(vigente) } else { None };
     if aut.fecha.is_empty() {
         return String::new();
     }
@@ -701,6 +725,8 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         }
         _ => write!(c, "{}</div>", fuente(&[F_GASTO])).unwrap(),
     }
+    let mensaje = format!("Mira cómo se gasta la plata de {nombre}: va gastando S/ {p} de cada S/ 100 de este año. {SITIO}{}/", r.depto.slug);
+    write!(c, "<a class=\"boton comp\" href=\"https://wa.me/?text={}\">{}Compartir por WhatsApp</a>", para_url(&mensaje), icono("share-2")).unwrap();
     c.push_str(
         "<div class=\"dos\"><a href=\"municipalidades/\">Busca tu municipalidad<span>Cuánto tiene y cuánto gastó tu distrito</span></a>\
 <a href=\"obras/\">Mira las obras<span>Cuánto cuestan y cuánto han avanzado</span></a></div>",

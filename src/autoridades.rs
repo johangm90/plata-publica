@@ -66,11 +66,33 @@ fn buscar<'a, V>(mapa: &'a HashMap<String, V>, nombre: &str) -> Option<&'a V> {
     if nombre.len() < 5 {
         return None;
     }
-    let mut cerca = mapa.iter().filter(|(k, _)| k.len() >= 5 && diferencia(k, nombre) <= 2);
-    match (cerca.next(), cerca.next()) {
-        (Some((_, v)), None) => Some(v),
-        _ => None,
-    }
+    let unico = |parecido: &dyn Fn(&str) -> bool| {
+        let mut cerca = mapa.iter().filter(|(k, _)| k.len() >= 5 && parecido(k));
+        match (cerca.next(), cerca.next()) {
+            (Some((_, v)), None) => Some(v),
+            _ => None,
+        }
+    };
+    let depurar = |v: Option<&'a V>, regla: &str| {
+        if v.is_some() && std::env::var("PLATA_DEPURAR").is_ok() {
+            let k = mapa.iter().find(|(_, x)| std::ptr::eq(*x, v.unwrap())).map(|(k, _)| k.as_str()).unwrap_or("");
+            eprintln!("aproximado ({regla}): {nombre} -> {k}");
+        }
+        v
+    };
+    let unico = |parecido: &dyn Fn(&str) -> bool, regla: &str| depurar(unico(parecido), regla);
+    // «Ramón Castilla» / «Mariscal Ramón Castilla», «Pampas» / «Pampas Grande». Va antes
+    // que la regla de letras: «Gamarra» es «Mariscal Gamarra», no su vecino «Mamara».
+    unico(&|k| k.ends_with(nombre) || k.starts_with(nombre), "parte")
+        .or_else(|| unico(&|k| diferencia(k, nombre) <= 2, "letras"))
+        // «Daniel A. Carrión» / «Daniel Alcides Carrión»: mismas letras en el mismo orden.
+        .or_else(|| unico(&|k| nombre.len() >= 8 && nombre.chars().next() == k.chars().next() && nombre.chars().last() == k.chars().last() && subsecuencia(nombre, k), "abreviado"))
+}
+
+/// ¿Están todas las letras de `corta` dentro de `larga`, en el mismo orden?
+fn subsecuencia(corta: &str, larga: &str) -> bool {
+    let mut resto = larga.chars();
+    corta.chars().all(|c| resto.any(|l| l == c))
 }
 
 impl Autoridades {
@@ -80,10 +102,15 @@ impl Autoridades {
     pub fn vicegobernador(&self, depto: &str) -> Option<&Autoridad> {
         self.vices.get(&clave(depto))
     }
-    /// Alcalde provincial si `distrito` va vacío; distrital en otro caso.
-    pub fn alcalde(&self, depto: &str, provincia: &str, distrito: &str) -> Option<&Autoridad> {
+    /// Alcalde provincial si `distritos` va vacío; si no, el del primer nombre de
+    /// distrito que se encuentre (el MEF no siempre lo escribe igual en todas sus columnas).
+    pub fn alcalde(&self, depto: &str, provincia: &str, distritos: &[&str]) -> Option<&Autoridad> {
         let provincias = self.alcaldes.get(&clave(depto))?;
-        buscar(buscar(provincias, &clave(provincia))?, &clave(distrito))
+        let provincia = buscar(provincias, &clave(provincia))?;
+        if distritos.is_empty() {
+            return provincia.get("");
+        }
+        distritos.iter().map(|d| clave(d)).filter(|d| !d.is_empty()).find_map(|d| buscar(provincia, &d))
     }
     pub fn alcaldes(&self) -> usize {
         self.alcaldes.values().flat_map(|p| p.values()).map(|d| d.len()).sum()
@@ -145,5 +172,13 @@ mod pruebas {
         let mapa: HashMap<String, u8> = [("utcubamba".to_string(), 1), ("bagua".to_string(), 2)].into();
         assert_eq!(buscar(&mapa, "uctubamba"), Some(&1));
         assert_eq!(buscar(&mapa, "luya"), None);
+        let mapa: HashMap<String, u8> = [(clave("DANIEL ALCIDES CARRION"), 1), (clave("PASCO"), 2), (clave("OXAPAMPA"), 3)].into();
+        assert_eq!(buscar(&mapa, &clave("DANIEL A. CARRION")), Some(&1));
+        let mapa: HashMap<String, u8> = [(clave("MARISCAL RAMON CASTILLA"), 1), (clave("MAYNAS"), 2)].into();
+        assert_eq!(buscar(&mapa, &clave("RAMON CASTILLA")), Some(&1));
+        let mapa: HashMap<String, u8> = [(clave("MARISCAL GAMARRA"), 1), (clave("MAMARA"), 2)].into();
+        assert_eq!(buscar(&mapa, &clave("GAMARRA")), Some(&1));
+        let mapa: HashMap<String, u8> = [(clave("QUISPICANCHI"), 1), (clave("CANCHIS"), 2)].into();
+        assert_eq!(buscar(&mapa, &clave("QUISPICANCHIS")), Some(&1));
     }
 }

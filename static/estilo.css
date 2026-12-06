@@ -91,3 +91,4 @@ select{width:100%;font:inherit;font-weight:650;color:inherit;padding:.8rem .9rem
 .ops::-webkit-scrollbar{display:none}
 .ops button{flex:none;font:inherit;font-size:.88rem;font-weight:650;padding:.45rem .85rem;border-radius:99px;border:1px solid var(--linea);background:var(--fondo);color:var(--tinta);cursor:pointer}
 .ops [aria-pressed=true]{background:var(--verde);color:var(--carta);border-color:var(--verde)}
+.comp{background:var(--carta)}
