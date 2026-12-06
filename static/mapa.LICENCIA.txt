@@ -1,5 +1,6 @@
 mapa.txt es una versión simplificada y reproyectada de peru_departamental_simple.geojson,
-y provincias.txt lo es de peru_provincial_simple.geojson (ver scripts/provincias.py),
+y provincias.txt y distritos.txt lo son de peru_provincial_simple.geojson y
+peru_distrital_simple.geojson (ver scripts/provincias.py),
 del repositorio https://github.com/juaneladio/peru-geojson.
 
 Estos archivos se distribuyen bajo la Mozilla Public License 2.0.

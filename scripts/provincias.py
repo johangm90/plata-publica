@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Genera static/provincias.txt: el contorno de las provincias de cada departamento.
+"""Genera static/provincias.txt y static/distritos.txt: el contorno de las provincias
+de cada departamento y el de los distritos de cada provincia.
 
-Fuente: peru_provincial_simple.geojson del repositorio
+Fuente: peru_provincial_simple.geojson y peru_distrital_simple.geojson del repositorio
 https://github.com/juaneladio/peru-geojson (Mozilla Public License 2.0).
 
-Uso: python3 scripts/provincias.py ruta/al/peru_provincial_simple.geojson
+Uso: python3 scripts/provincias.py peru_provincial_simple.geojson peru_distrital_simple.geojson
 
 Ese archivo es anterior a 2014 y no trae la provincia de Putumayo (Loreto), que
 se separó de Maynas. scripts/putumayo.geojson corrige las dos: sale de unir los
@@ -44,32 +45,22 @@ def dentro(pt, a):
             c = not c
     return c
 
-def main(ruta):
-    deptos = defaultdict(lambda: defaultdict(lambda: {"nombre": "", "anillos": []}))
-    import os
-    arreglo = json.load(open(os.path.join(os.path.dirname(__file__), "putumayo.geojson"), encoding="utf-8"))["features"]
-    rehechas = {f["properties"]["FIRST_IDPR"] for f in arreglo}
-    originales = [f for f in json.load(open(ruta, encoding="utf-8"))["features"] if f["properties"]["FIRST_IDPR"] not in rehechas]
-    for f in originales + arreglo:
-        p = f["properties"]
-        cod = p["FIRST_IDPR"]
-        d = deptos[cod[:2]][cod]
-        d["nombre"] = p["NOMBPROV"]
-        d["anillos"] += anillos(f["geometry"])
+def escribir(grupos, destino):
+    """grupos: código del bloque -> código de la forma -> {nombre, anillos}."""
     salida = []
-    for dep in sorted(deptos):
-        provs = deptos[dep]
-        pts = [pt for v in provs.values() for a in v["anillos"] for pt in a]
+    for bloque in sorted(grupos):
+        formas = grupos[bloque]
+        pts = [pt for v in formas.values() for a in v["anillos"] for pt in a]
         lat_media = math.radians(sum(p[1] for p in pts) / len(pts))
         k = math.cos(lat_media)  # un grado de longitud mide menos lejos del ecuador
         x0, x1 = min(p[0] for p in pts) * k, max(p[0] for p in pts) * k
         y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
         esc = min(ANCHO / (x1 - x0), ALTO_MAX / (y1 - y0))
         proy = lambda p: ((p[0] * k - x0) * esc, (y1 - p[1]) * esc)
-        salida.append(f"#{dep} {round((x1 - x0) * esc)} {round((y1 - y0) * esc)}")
-        for cod in sorted(provs):
+        salida.append(f"#{bloque} {round((x1 - x0) * esc)} {round((y1 - y0) * esc)}")
+        for cod in sorted(formas):
             trazo, mayor = "", (0, (0, 0))
-            for a in provs[cod]["anillos"]:
+            for a in formas[cod]["anillos"]:
                 xy, ultimo = [], None
                 for p in map(proy, a):
                     q = (round(p[0], 1), round(p[1], 1))
@@ -78,13 +69,37 @@ def main(ruta):
                 if len(xy) < 3:
                     continue
                 area, centro = area_y_centro(xy)
-                # En una provincia alargada o curva el centro cae fuera: sin etiqueta (área 0).
+                # En una forma alargada o curva el centro cae fuera: sin etiqueta (área 0).
                 mayor = max(mayor, (area if dentro(centro, xy) else 0, centro))
                 trazo += "M" + "L".join(f"{x:g},{y:g}" for x, y in xy) + "Z"
             cx, cy = mayor[1]
-            salida.append(f"{cod}|{provs[cod]['nombre']}|{cx:.1f}|{cy:.1f}|{mayor[0]:.0f}|{trazo}")
-    open("static/provincias.txt", "w", encoding="utf-8").write("\n".join(salida) + "\n")
-    print(len(salida), "líneas")
+            salida.append(f"{cod}|{formas[cod]['nombre']}|{cx:.1f}|{cy:.1f}|{mayor[0]:.0f}|{trazo}")
+    open(destino, "w", encoding="utf-8").write("\n".join(salida) + "\n")
+    print(destino, len(salida), "líneas")
+
+def main(provincial, distrital):
+    import os
+    nuevo = lambda: defaultdict(lambda: defaultdict(lambda: {"nombre": "", "anillos": []}))
+    arreglo = json.load(open(os.path.join(os.path.dirname(__file__), "putumayo.geojson"), encoding="utf-8"))["features"]
+    rehechas = {f["properties"]["FIRST_IDPR"] for f in arreglo}
+    originales = [f for f in json.load(open(provincial, encoding="utf-8"))["features"] if f["properties"]["FIRST_IDPR"] not in rehechas]
+    deptos = nuevo()
+    for f in originales + arreglo:
+        p = f["properties"]
+        d = deptos[p["FIRST_IDPR"][:2]][p["FIRST_IDPR"]]
+        d["nombre"] = p["NOMBPROV"]
+        d["anillos"] += anillos(f["geometry"])
+    escribir(deptos, "static/provincias.txt")
+    # Distritos de cada provincia, con los códigos que tenían cuando se hizo el archivo.
+    provincias = nuevo()
+    for f in json.load(open(distrital, encoding="utf-8"))["features"]:
+        p = f["properties"]
+        if not f["geometry"]:
+            continue  # hay registros sin dibujo
+        d = provincias[p["IDPROV"]][p["IDDIST"]]
+        d["nombre"] = p["NOMBDIST"]
+        d["anillos"] += anillos(f["geometry"])
+    escribir(provincias, "static/distritos.txt")
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])

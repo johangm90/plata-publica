@@ -79,11 +79,14 @@ llevar su enlace.
   municipalidad); la publicación automática lo conserva en la release
   `datos-resumen`. Hasta marzo se vuelve a bajar el archivo del año anterior
   para que su resumen quede con las cifras finales.
-- **Mapa de provincias** en cada región: `static/provincias.txt`, generado con
-  `scripts/provincias.py` a partir de `peru_provincial_simple.geojson`
-  (juaneladio/peru-geojson). Se pinta con el gasto de las municipalidades de
-  cada provincia. El contorno original no trae la provincia de Putumayo
-  (Loreto, creada en 2014): se rehízo uniendo distritos (`scripts/putumayo.geojson`).
+- **Mapas de provincias y distritos**: `static/provincias.txt` y
+  `static/distritos.txt`, generados con `scripts/provincias.py` a partir de
+  `peru_provincial_simple.geojson` y `peru_distrital_simple.geojson`
+  (juaneladio/peru-geojson). Tocar una zona acerca el mapa y abre su página:
+  país → región → provincia → municipalidad. Los contornos son anteriores a
+  2014: Putumayo (Loreto) se rehízo uniendo distritos
+  (`scripts/putumayo.geojson`), y los distritos creados después no tienen
+  dibujo, aunque sí aparecen en la lista de su provincia.
 - **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
   que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
   que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se
@@ -154,4 +157,4 @@ contratos muestra de qué día son sus datos.
 ## Licencia
 
 El código es MIT (ver `LICENSE`). Las piezas de terceros conservan su propia
-licencia; los contornos de los mapas (`static/mapa.txt` y `static/provincias.txt`) son MPL-2.0.
+licencia; los contornos de los mapas (`static/mapa.txt`, `static/provincias.txt` y `static/distritos.txt`) son MPL-2.0.

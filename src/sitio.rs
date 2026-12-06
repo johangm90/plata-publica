@@ -35,6 +35,7 @@ const ICONOS: &str = include_str!("../static/iconos.txt");
 const MAPA_JS: &str = include_str!("../static/mapa.js");
 /// Contorno de las provincias de cada departamento (ver scripts/provincias.py).
 const PROVINCIAS: &str = include_str!("../static/provincias.txt");
+const DISTRITOS: &str = include_str!("../static/distritos.txt");
 const INDICADORES: &str = include_str!("../static/indicadores.txt");
 const POBLACION: &str = include_str!("../static/poblacion.txt");
 
@@ -205,6 +206,11 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
         peso += escribir(dist, &format!("{s}/obras"), &pagina_obras(r, &por_obra, &hoy), &[n, "Obras"])?;
         peso += escribir(dist, &format!("{s}/contratos"), &pagina_contratos(r, consorcios, &hoy), &[n, "Contratos"])?;
         rutas.extend([format!("{s}/"), format!("{s}/municipalidades/"), format!("{s}/obras/"), format!("{s}/contratos/")]);
+        for p in provincias_de(r) {
+            let carpeta = format!("{s}/provincias/{}", p.ruta);
+            peso += escribir(dist, &carpeta, &pagina_provincia(&p, r, &hoy), &[n, &format!("Provincia de {}", p.nombre)])?;
+            rutas.push(format!("{carpeta}/"));
+        }
         for (ejecutora, ruta) in rutas_munis(&r.gasto.municipalidades) {
             let Some(m) = r.gasto.municipalidades.iter().find(|m| m.ejecutora == ejecutora) else { continue };
             let carpeta = format!("{s}/municipalidades/{ruta}");
@@ -825,129 +831,216 @@ fn mapa(orden: &[&Region]) -> String {
             write!(cifras, "<text{clase} data-c=\"{codigo}\" x=\"{x}\" y=\"{y}\" dy=\"3\">{p}</text>").unwrap();
         }
     }
-    let mut h = format!("<svg class=\"mapa\" data-ir data-p=\"mp\" viewBox=\"-2 -2 {} {}\" role=\"group\" aria-label=\"Mapa del Perú por regiones\"><g>{formas}</g>{cifras}</svg><div class=\"esc\" aria-hidden=\"true\">", ancho.parse::<u32>().unwrap_or(300) + 4, alto.parse::<u32>().unwrap_or(440) + 4);
+    let mut h = format!("<svg class=\"mapa\" id=\"pe\" viewBox=\"-2 -2 {} {}\" role=\"group\" aria-label=\"Mapa del Perú por regiones\"><g>{formas}</g>{cifras}</svg><div class=\"esc\" aria-hidden=\"true\">", ancho.parse::<u32>().unwrap_or(300) + 4, alto.parse::<u32>().unwrap_or(440) + 4);
     for i in 1..=5 {
         write!(h, "<i style=\"background:var(--m{i})\"></i>").unwrap();
     }
     write!(h, "</div><div class=\"esc-t\"><span id=\"e0\">Gastó menos ({min}%)</span><span id=\"e1\">Gastó más ({max}%)</span></div>\
-<div class=\"mp\" id=\"mp\" aria-live=\"polite\"><p class=\"sub\">Toca una región para ver su dato.</p></div>\
+<p class=\"sub\" style=\"text-align:center;margin-top:.7rem\">Toca una región para entrar.</p>\
 <div id=\"mn\" hidden><details><summary>Ver la lista, de mejor a peor</summary><ol id=\"ml\"></ol></details>\
 <p class=\"fuente\">Fuente: <a id=\"mu\" href=\"https://www.inei.gob.pe/estadisticas/indice-tematico/\">INEI, cuadro oficial</a>. Toca una región para ver todos sus resultados.</p></div>").unwrap();
     h
 }
 
-/// Mapa de las provincias de una región, pintado según cuánto gastaron sus municipalidades.
-/// Devuelve vacío si la región tiene una sola provincia o no hay contorno.
-fn mapa_provincias(r: &Region, hoy: &Hoy) -> String {
-    let marca = format!("#{} ", r.depto.codigo);
-    let mut lineas = PROVINCIAS.lines().skip_while(|l| !l.starts_with(&marca));
-    let Some(cabecera) = lineas.next() else { return String::new() };
-    let mut medidas = cabecera[marca.len()..].split(' ').filter_map(|n| n.parse::<u32>().ok());
-    let (Some(ancho), Some(alto)) = (medidas.next(), medidas.next()) else { return String::new() };
-    let rutas = rutas_munis(&r.gasto.municipalidades);
-    let clave = crate::autoridades::clave;
+/// Un contorno del archivo de provincias o de distritos.
+struct Forma {
+    codigo: &'static str,
+    x: &'static str,
+    y: &'static str,
+    area: f64,
+    trazo: &'static str,
+}
 
-    // (código, nombre, x, y, área, trazo, gasto de sus municipalidades, cuántas son, la provincial).
-    struct Prov<'a> {
-        codigo: &'a str,
-        nombre: String,
-        x: &'a str,
-        y: &'a str,
-        area: f64,
-        trazo: &'a str,
-        total: Monto,
-        munis: usize,
-        provincial: Option<&'a Municipalidad>,
+/// Ancho, alto y formas del bloque `codigo` ("04" en provincias.txt, "0405" en distritos.txt).
+fn contornos(archivo: &'static str, codigo: &str) -> Option<(u32, u32, Vec<Forma>)> {
+    let marca = format!("#{codigo} ");
+    let mut lineas = archivo.lines().skip_while(|l| !l.starts_with(&marca));
+    let mut medidas = lineas.next()?[marca.len()..].split(' ').filter_map(|n| n.parse::<u32>().ok());
+    let (ancho, alto) = (medidas.next()?, medidas.next()?);
+    let formas = lineas
+        .take_while(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let c: Vec<&str> = l.splitn(6, '|').collect();
+            let [codigo, _, x, y, area, trazo] = c[..] else { return None };
+            Some(Forma { codigo, x, y, area: area.parse().unwrap_or(0.0), trazo })
+        })
+        .collect();
+    Some((ancho, alto, formas))
+}
+
+/// Una zona del mapa: una provincia dentro de su región o un distrito dentro de su provincia.
+struct Zona {
+    codigo: String,
+    nombre: String,
+    total: Monto,
+    /// A dónde lleva tocarla.
+    destino: String,
+}
+
+/// Mapa pintado según cuánto gastó cada zona, con su escala. Tocar una zona lleva a su página.
+/// `None` si hay menos de dos zonas con dibujo.
+fn mapa_gasto(archivo: &'static str, bloque: &str, zonas: &[Zona], aria: &str) -> Option<String> {
+    let (ancho, alto, formas) = contornos(archivo, bloque)?;
+    let dibujables: Vec<(&Forma, &Zona)> = formas.iter().filter_map(|f| zonas.iter().find(|z| z.codigo == f.codigo).map(|z| (f, z))).collect();
+    if dibujables.len() < 2 {
+        return None;
     }
-    let mut provs = Vec::new();
-    for linea in lineas.take_while(|l| !l.starts_with('#')) {
-        let campos: Vec<&str> = linea.splitn(6, '|').collect();
-        let [codigo, nombre, x, y, area, trazo] = campos[..] else { continue };
-        let suyas: Vec<&Municipalidad> = r.gasto.municipalidades.iter().filter(|m| m.ubigeo.starts_with(codigo)).collect();
-        if suyas.is_empty() {
-            continue;
-        }
-        let mut total = Monto::default();
-        for m in &suyas {
-            total.presupuesto += m.total.presupuesto;
-            total.gastado += m.total.gastado;
-        }
-        let provincial = suyas.iter().copied().find(|m| m.nombre.contains("PROVINCIAL") || m.nombre.contains("METROPOLITANA"));
-        provs.push(Prov { codigo, nombre: nombre_propio(nombre), x, y, area: area.parse().unwrap_or(0.0), trazo, total, munis: suyas.len(), provincial });
-    }
-    if provs.len() < 2 {
-        return String::new();
-    }
-    let de = |p: &Prov| pct(p.total.gastado, p.total.presupuesto);
-    let (min, max) = provs.iter().fold((100, 0), |(lo, hi), p| (lo.min(de(p)), hi.max(de(p))));
+    let de = |z: &Zona| pct(z.total.gastado, z.total.presupuesto);
+    let (min, max) = dibujables.iter().fold((100, 0), |(lo, hi), (_, z)| (lo.min(de(z)), hi.max(de(z))));
     let paso = ((max - min) as f64 / 5.0).max(1.0);
-    let (mut formas, mut cifras, mut paneles) = (String::new(), String::new(), String::new());
-    for p in &provs {
-        let (v, t) = (de(p), (((de(p) - min) as f64 / paso) as usize).min(4));
-        let destino = p.provincial.and_then(|m| rutas.get(m.ejecutora.as_str())).map(|ruta| format!("municipalidades/{ruta}/"));
-        write!(
-            formas,
-            "<a href=\"{}\" data-c=\"{}\" aria-label=\"Provincia de {}: sus municipalidades gastaron {v}%\"><path fill=\"var(--m{})\" d=\"{}\"/></a>",
-            destino.as_deref().unwrap_or("municipalidades/"),
-            p.codigo,
-            esc(&p.nombre),
-            t + 1,
-            p.trazo
-        )
-        .unwrap();
-        // El número solo entra en las provincias con dibujo grande.
-        if p.area >= 700.0 {
+    let (mut trazos, mut cifras) = (String::new(), String::new());
+    for (f, z) in &dibujables {
+        let (v, t) = (de(z), (((de(z) - min) as f64 / paso) as usize).min(4));
+        write!(trazos, "<a href=\"{}\" aria-label=\"{}: gastó {v}%\"><path fill=\"var(--m{})\" d=\"{}\"/></a>", z.destino, esc(&z.nombre), t + 1, f.trazo).unwrap();
+        // El número solo entra donde el dibujo es grande.
+        if f.area >= 700.0 {
             let clase = if t >= 3 { " class=\"osc\"" } else { "" };
-            write!(cifras, "<text{clase} x=\"{}\" y=\"{}\" dy=\"3\">{v}</text>", p.x, p.y).unwrap();
+            write!(cifras, "<text{clase} x=\"{}\" y=\"{}\" dy=\"3\">{v}</text>", f.x, f.y).unwrap();
         }
-        // Lo que muestra el panel al tocar la provincia.
-        write!(
-            paneles,
-            "<div id=\"pv-{}\" hidden><b class=\"pn\">Provincia de {}</b><p>{} <b>S/ {v} de cada S/ 100</b>: {} de {}.</p>",
-            p.codigo,
-            esc(&p.nombre),
-            if p.munis == 1 { "Su municipalidad gastó".to_string() } else { format!("Sus {} municipalidades gastaron", p.munis) },
-            soles(p.total.gastado),
-            soles(p.total.presupuesto)
-        )
-        .unwrap();
-        let mut datos = Vec::new();
-        if let Some(h) = habitantes(&format!("{}00", p.codigo)).filter(|h| *h > 0) {
-            datos.push(format!("{} habitantes", miles(h)));
-        }
-        let paradas = hoy.paralizadas.de(r.depto.mef).iter().filter(|o| clave(&o.provincia) == clave(&p.nombre)).count();
-        if paradas > 0 {
-            datos.push(plural(paradas, "obra paralizada", "obras paralizadas"));
-        }
-        if !datos.is_empty() {
-            write!(paneles, "<p class=\"sub\">{}.</p>", datos.join(". ")).unwrap();
-        }
-        if let (Some(d), Some(m)) = (&destino, p.provincial) {
-            write!(paneles, "<a class=\"boton\" href=\"{d}\">{}</a>", esc(&titulo(&m.nombre))).unwrap();
-        }
-        if p.munis > 1 {
-            write!(paneles, "<a class=\"boton\" href=\"municipalidades/#q={}\">Ver sus {} municipalidades</a>", para_url(&sin_tildes(&p.nombre)), p.munis).unwrap();
-        }
-        paneles.push_str("</div>");
     }
     let mut h = format!(
-        "<div class=\"carta\" id=\"provincias\"><h2>Sus provincias</h2><p class=\"sub\">El número es cuánto gastaron, de cada S/ 100, las municipalidades de cada provincia. Toca una para ver el detalle.</p>\
-<svg class=\"mapa\" data-p=\"pp\" viewBox=\"-3 -3 {} {}\" role=\"group\" aria-label=\"Mapa de {} por provincias\"><g>{formas}</g>{cifras}</svg><div class=\"esc\" aria-hidden=\"true\">",
+        "<svg class=\"mapa llega\" viewBox=\"-3 -3 {} {}\" role=\"group\" aria-label=\"{aria}\"><g>{trazos}</g>{cifras}</svg><div class=\"esc\" aria-hidden=\"true\">",
         ancho + 6,
-        alto + 6,
-        r.depto.nombre
+        alto + 6
     );
     for i in 1..=5 {
         write!(h, "<i style=\"background:var(--m{i})\"></i>").unwrap();
     }
-    write!(
-        h,
-        "</div><div class=\"esc-t\"><span>Gastó menos ({min}%)</span><span>Gastó más ({max}%)</span></div>\
-<div class=\"mp\" id=\"pp\" aria-live=\"polite\"><p class=\"sub\">Toca una provincia para ver su dato.</p></div>{paneles}{}</div>",
+    write!(h, "</div><div class=\"esc-t\"><span>Gastó menos ({min}%)</span><span>Gastó más ({max}%)</span></div>").unwrap();
+    Some(h)
+}
+
+/// Lista de las zonas de un mapa, de la que más gastó a la que menos: es donde se leen los nombres.
+fn lista_zonas(zonas: &[Zona]) -> String {
+    let mut orden: Vec<&Zona> = zonas.iter().collect();
+    orden.sort_by(|a, b| (b.total.gastado / b.total.presupuesto.max(1.0)).total_cmp(&(a.total.gastado / a.total.presupuesto.max(1.0))));
+    let mut h = String::from("<ol class=\"zonas\">");
+    for (i, z) in orden.iter().enumerate() {
+        write!(
+            h,
+            "<li class=\"t\"><span><span class=\"puesto\">{}</span><a href=\"{}\">{}</a></span><span class=\"n\">{}%</span></li>",
+            i + 1,
+            z.destino,
+            esc(&z.nombre),
+            pct(z.total.gastado, z.total.presupuesto)
+        )
+        .unwrap();
+    }
+    h.push_str("</ol>");
+    h
+}
+
+/// Una provincia: sus municipalidades y lo que gastaron juntas.
+struct Provincia<'a> {
+    /// Código de cuatro dígitos (departamento y provincia).
+    codigo: String,
+    nombre: String,
+    ruta: String,
+    munis: Vec<&'a Municipalidad>,
+    total: Monto,
+}
+
+fn provincias_de(r: &Region) -> Vec<Provincia<'_>> {
+    let mut salida: Vec<Provincia> = Vec::new();
+    for m in &r.gasto.municipalidades {
+        let Some(codigo) = m.ubigeo.get(..4) else { continue };
+        let i = match salida.iter().position(|p| p.codigo == codigo) {
+            Some(i) => i,
+            None => {
+                salida.push(Provincia { codigo: codigo.to_string(), nombre: nombre_propio(&m.provincia), ruta: ruta_de(&m.provincia), munis: Vec::new(), total: Monto::default() });
+                salida.len() - 1
+            }
+        };
+        salida[i].munis.push(m);
+        salida[i].total.presupuesto += m.total.presupuesto;
+        salida[i].total.gastado += m.total.gastado;
+    }
+    salida.sort_by(|a, b| a.codigo.cmp(&b.codigo));
+    salida
+}
+
+/// Mapa de las provincias de una región. Vacío si tiene una sola.
+fn mapa_provincias(r: &Region) -> String {
+    let provincias = provincias_de(r);
+    let zonas: Vec<Zona> = provincias.iter().map(|p| Zona { codigo: p.codigo.clone(), nombre: p.nombre.clone(), total: p.total, destino: format!("provincias/{}/", p.ruta) }).collect();
+    let Some(mapa) = mapa_gasto(PROVINCIAS, r.depto.codigo, &zonas, &format!("Mapa de {} por provincias", r.depto.nombre)) else { return String::new() };
+    format!(
+        "<div class=\"carta\" id=\"provincias\"><h2>Sus provincias</h2><p class=\"sub\">El número es cuánto gastaron, de cada S/ 100, las municipalidades de cada provincia. Toca una provincia para entrar.</p>{mapa}{}{}</div>",
+        lista_zonas(&zonas),
         fuente(&[F_GASTO, F_MAPA])
     )
+}
+
+/// La página de una provincia: el mapa de sus distritos y sus municipalidades.
+fn pagina_provincia(p: &Provincia, r: &Region, hoy: &Hoy) -> String {
+    let (region, n) = (r.depto.nombre, p.munis.len());
+    let v = pct(p.total.gastado, p.total.presupuesto);
+    let rutas = rutas_munis(&r.gasto.municipalidades);
+    let mut c = format!(
+        "<p class=\"sub\" style=\"margin-top:1rem\"><a href=\"../../\">{region}</a></p><h1 style=\"margin-top:.3rem\">Provincia de {}</h1><div class=\"fila-chip\">{}<span class=\"sub\">{}</span></div>",
+        esc(&p.nombre),
+        chip(v, hoy),
+        plural(n, "municipalidad", "municipalidades")
+    );
+    // Cada distrito se pinta con lo que gastó la municipalidad que tiene allí su sede.
+    let zonas: Vec<Zona> = p
+        .munis
+        .iter()
+        .map(|m| Zona { codigo: m.ubigeo.clone(), nombre: municipalidad(&m.nombre), total: m.total, destino: format!("../../municipalidades/{}/", rutas[m.ejecutora.as_str()]) })
+        .collect();
+    if let Some(mapa) = mapa_gasto(DISTRITOS, &p.codigo, &zonas, &format!("Mapa de la provincia de {} por distritos", p.nombre)) {
+        write!(
+            c,
+            "<div class=\"carta\" id=\"distritos\"><h2>Sus distritos</h2><p class=\"sub\">El número es cuánto gastó, de cada S/ 100, la municipalidad de cada distrito. Toca un distrito para entrar.</p>{mapa}{}</div>",
+            fuente(&[F_GASTO, F_MAPA])
+        )
+        .unwrap();
+    }
+    write!(
+        c,
+        "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO} de {}, al {}</p><p class=\"grande\">{} S/ {v} de cada S/ 100</p>{}{}",
+        if n == 1 { "su municipalidad".to_string() } else { format!("sus {n} municipalidades") },
+        fecha_larga(hoy.fecha),
+        if n == 1 { "Gastó" } else { "Gastaron" },
+        medidor(v, hoy),
+        trio(&p.total)
+    )
     .unwrap();
-    h
+    let mut datos = Vec::new();
+    if let Some(h) = habitantes(&format!("{}00", p.codigo)).filter(|h| *h > 0) {
+        datos.push(format!("La provincia tiene {} habitantes: el presupuesto de sus municipalidades equivale a <b>{} por persona</b>.", miles(h), soles_exactos(p.total.presupuesto / h as f64)));
+    }
+    let clave = crate::autoridades::clave;
+    let paradas = hoy.paralizadas.de(r.depto.mef).iter().filter(|o| clave(&o.provincia) == clave(&p.nombre)).count();
+    if paradas > 0 {
+        datos.push(format!("La Contraloría registra {} en la provincia a {}.", plural(paradas, "obra paralizada", "obras paralizadas"), hoy.paralizadas.corte));
+    }
+    for d in datos {
+        write!(c, "<p>{d}</p>").unwrap();
+    }
+    write!(c, "{}</div>", fuente(&[F_GASTO, F_POBLACION, F_PARALIZADAS])).unwrap();
+
+    c.push_str("<div class=\"carta\" id=\"municipalidades\"><h2>Sus municipalidades</h2><ul>");
+    let mut munis = p.munis.clone();
+    munis.sort_by(|a, b| b.total.presupuesto.total_cmp(&a.total.presupuesto));
+    for m in munis {
+        c.push_str(&fila_municipalidad(m, r.depto.mef, hoy, &format!("../../municipalidades/{}", rutas[m.ejecutora.as_str()]), false));
+    }
+    write!(c, "</ul>{}</div>", fuente(&[F_GASTO, F_POBLACION, F_JNE])).unwrap();
+    armar(
+        Pagina {
+            titulo: &format!("Provincia de {}, {region}: mapa y gasto de sus municipalidades {ANIO}", p.nombre),
+            descripcion: &format!(
+                "Las municipalidades de la provincia de {} ({region}) gastaron S/ {v} de cada S/ 100 de su presupuesto {ANIO}. Mira el mapa de sus distritos y entra a cada municipalidad.",
+                p.nombre
+            ),
+            raiz: "../../../",
+            tabs: Some((Tab::Municipios, "../../")),
+            cuerpo: &c,
+            guion: MAPA_JS,
+        },
+        hoy,
+    )
 }
 
 const F_MAPA: (&str, &str) = ("Contornos: peru-geojson", "https://github.com/juaneladio/peru-geojson");
@@ -1159,6 +1252,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         if es_lima(r) { ", sin contar ministerios" } else { "" }
     )
     .unwrap();
+    c.push_str(&mapa_provincias(r));
     write!(
         c,
         "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO}, al {}</p><p class=\"grande\">Gastó S/ {p} de cada S/ 100</p>{}{}<p class=\"sub\">{}</p>",
@@ -1266,7 +1360,6 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
     c.push_str(&grafico_meses(g, hoy));
     write!(c, "{}</div>", fuente(&[F_GASTO])).unwrap();
 
-    c.push_str(&mapa_provincias(r, hoy));
     let munis = &g.municipalidades;
     let mut lentas: Vec<&Municipalidad> = munis.iter().filter(|m| m.total.presupuesto >= PISO_COMPARACION).collect();
     lentas.sort_by(|a, b| (a.total.gastado / a.total.presupuesto).total_cmp(&(b.total.gastado / b.total.presupuesto)));
@@ -1316,7 +1409,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         write!(c, "</ul><a class=\"boton\" href=\"contratos/\">Ver los contratos de {nombre}</a>{}</div>", fuente(&[F_CONTRATOS, F_CONSORCIOS])).unwrap();
     }
 
-    let c = con_indice(c, &[("gobierno", "Quién gobierna"), ("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("provincias", "Provincias"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
+    let c = con_indice(c, &[("gobierno", "Quién gobierna"), ("quien", "Quién la maneja"), ("en-que", "En qué se gasta"), ("resultados", "Resultados"), ("tipo", "Sueldos u obras"), ("origen", "De dónde viene"), ("meses", "Mes a mes"), ("municipios", "Municipios lentos"), ("obras", "Obras"), ("empresas", "Empresas")]);
     armar(
         Pagina {
             titulo: &format!("Presupuesto de {nombre} {ANIO}: cuánto tiene y cuánto ha gastado"),
@@ -1591,9 +1684,10 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
     let p = pct(m.total.gastado, m.total.presupuesto);
     let provincial = m.nombre.contains("PROVINCIAL") || m.nombre.contains("METROPOLITANA");
     let mut c = format!(
-        "<p class=\"sub\" style=\"margin-top:1rem\"><a href=\"../\">Municipalidades de {region}</a></p><h1 style=\"margin-top:.3rem\">{}</h1><div class=\"fila-chip\">{}<span class=\"sub\">Provincia de {}, {region}</span></div><!--idx-->",
+        "<p class=\"sub\" style=\"margin-top:1rem\"><a href=\"../\">Municipalidades de {region}</a></p><h1 style=\"margin-top:.3rem\">{}</h1><div class=\"fila-chip\">{}<span class=\"sub\"><a href=\"../../provincias/{}/\">Provincia de {}</a>, {region}</span></div><!--idx-->",
         esc(&nombre),
         chip(p, hoy),
+        ruta_de(&m.provincia),
         esc(&nombre_propio(&m.provincia))
     );
     write!(c, "<div class=\"carta\"><p class=\"sub\">Presupuesto {ANIO}, al {}</p><p class=\"grande\">Gastó S/ {p} de cada S/ 100</p>{}{}", fecha_larga(hoy.fecha), format!("{}{}", medidor(p, hoy), anio_pasado(&format!("m{}", m.ejecutora), p, hoy)), trio(&m.total)).unwrap();
