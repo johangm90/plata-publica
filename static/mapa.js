@@ -14,7 +14,9 @@ requestAnimationFrame(function f(n){t0=t0||n;let k=Math.min(1,(n-t0)/420);k=1-Ma
 const dd=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY),mm=t=>[(t[0].clientX+t[1].clientX)/2,(t[0].clientY+t[1].clientY)/2];
 for(const m of Q){m.B=m.getAttribute('viewBox').split(' ').map(Number);m.V=m.B.slice();
 // Botones para acercar y alejar, y uno para volver a ver todo.
-const c=document.createElement('div'),e=document.createElement('div');e.className='mz';m.before(e);e.append(m,c);c.className='mc';c.innerHTML='<button aria-label="Acercar el mapa">+</button><button aria-label="Alejar el mapa">&minus;</button><button class="mr" hidden>Ver todo</button>';
+const c=document.createElement('div'),e=document.createElement('div');e.className='mz';m.before(e);e.append(m,c);c.className='mc';const I=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>';
+// Íconos de Lucide: plus, minus y maximize (encajar el mapa completo).
+c.innerHTML='<button aria-label="Acercar el mapa">'+I('M5 12h14M12 5v14')+'</button><button aria-label="Alejar el mapa">'+I('M5 12h14')+'</button><button aria-label="Ver el mapa completo" title="Ver el mapa completo" hidden>'+I('M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3')+'</button>';
 const[b1,b2,b3]=c.children;m.R=b3;b1.onclick=()=>suave(m,.5);b2.onclick=()=>suave(m,2);b3.onclick=()=>suave(m,0);
 let T=null,mv=0;
 // Dos dedos acercan; con el mapa acercado, un dedo lo mueve. Sin acercar, un dedo sigue bajando la página.
