@@ -8,6 +8,7 @@ use crate::deptos::Depto;
 use crate::fetch::ANIO;
 use crate::gasto::{Gasto, Monto, Municipalidad};
 use crate::obras::{Obra, Obras};
+use crate::paralizadas::{Paralizada, Paralizadas};
 use crate::texto::*;
 use anyhow::Result;
 use std::{
@@ -126,13 +127,14 @@ struct Hoy<'a> {
     /// Día en que se bajaron los contratos del OECE (puede ser anterior).
     contratos: &'a str,
     autoridades: &'a Autoridades,
+    paralizadas: &'a Paralizadas,
     mes: usize,
     /// Porcentaje del año que ya transcurrió.
     anio_pct: u32,
     dias_restantes: i64,
 }
 
-pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
+pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
@@ -148,6 +150,7 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
         fecha,
         contratos: fecha_contratos,
         autoridades,
+        paralizadas,
         mes: partes(fecha).map(|p| p.1).unwrap_or(12),
         anio_pct: (100 * dia / total) as u32,
         dias_restantes: total - dia,
@@ -521,10 +524,82 @@ fn gobierno(r: &Region, hoy: &Hoy) -> String {
     h
 }
 
+/// "INCUMPLIMIENTO DE CONTRATO" -> "incumplimiento de contrato", con sus tildes.
+fn minusculas(s: &str) -> String {
+    s.split_whitespace().map(|p| acentuar(&p.to_lowercase())).collect::<Vec<_>>().join(" ")
+}
+
+const F_PARALIZADAS: (&str, &str) = ("Contraloría, informes de obras paralizadas", crate::paralizadas::COLECCION);
+
+fn fila_paralizada(p: &Paralizada, lugares: &HashSet<String>) -> String {
+    let avance = p.avance.round() as u32;
+    let mut datos = Vec::new();
+    if !p.causa.is_empty() && p.causa != "OTROS" {
+        datos.push(format!("Causa: {}", minusculas(&p.causa)));
+    }
+    if p.anio_inicio.len() == 4 {
+        datos.push(format!("Empezó en {}", p.anio_inicio));
+    }
+    let ficha = if p.cui.is_empty() { String::new() } else { format!(" <a href=\"https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={c}&amp;tipo=2\">Ficha oficial {c}</a>", c = esc(&p.cui)) };
+    format!(
+        "<li><b>{}</b><p class=\"sub\">{}. {}, provincia de {}</p><div class=\"t\" style=\"margin-top:.5rem\"><span>Avance de la obra</span><span class=\"n\">{avance}%</span></div>\
+<div class=\"b fis\"><i style=\"width:{avance}%\"></i></div><p class=\"sub\">Costo: {}. {}.{ficha}</p></li>",
+        esc(&oracion(&p.nombre, lugares)),
+        esc(&titulo(&p.entidad)),
+        esc(&nombre_propio(&p.distrito)),
+        esc(&nombre_propio(&p.provincia)),
+        soles(p.costo),
+        datos.join(". "),
+    )
+}
+
+/// Tarjeta con las obras paralizadas de una lista: resumen, las más grandes y el resto plegado.
+fn bloque_paralizadas(lista: &[&Paralizada], donde: &str, lugares: &HashSet<String>, hoy: &Hoy) -> String {
+    if lista.is_empty() || hoy.paralizadas.corte.is_empty() {
+        return String::new();
+    }
+    let costo: f64 = lista.iter().map(|p| p.costo).sum();
+    let mut causas: HashMap<&str, usize> = HashMap::new();
+    for p in lista {
+        *causas.entry(p.causa.as_str()).or_default() += 1;
+    }
+    let mut causas: Vec<(&str, usize)> = causas.into_iter().filter(|(c, _)| !c.is_empty() && *c != "OTROS").collect();
+    causas.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let mut h = format!(
+        "<div class=\"carta\" id=\"paralizadas\"><h2>Obras paralizadas</h2><p class=\"sub\">La Contraloría registra {} en {donde} a {}, con un costo de {} en total.</p>",
+        plural(lista.len(), "obra paralizada", "obras paralizadas"),
+        hoy.paralizadas.corte,
+        soles(costo)
+    );
+    if lista.len() >= 5 && !causas.is_empty() {
+        let principales: Vec<String> = causas.iter().take(3).map(|(c, n)| format!("{} ({n})", minusculas(c))).collect();
+        write!(h, "<p class=\"sub\">Causas más frecuentes: {}.</p>", principales.join(", ")).unwrap();
+    }
+    h.push_str("<ul>");
+    for p in lista.iter().take(5) {
+        h.push_str(&fila_paralizada(p, lugares));
+    }
+    h.push_str("</ul>");
+    if lista.len() > 5 {
+        write!(h, "<details class=\"mas\"><summary>Ver las otras {}</summary><ul>", lista.len() - 5).unwrap();
+        for p in lista.iter().skip(5).take(200) {
+            h.push_str(&fila_paralizada(p, lugares));
+        }
+        h.push_str("</ul></details>");
+    }
+    write!(h, "<p class=\"sub\"><a href=\"{}\">Informe de la Contraloría a {}</a></p>{}</div>", hoy.paralizadas.informe, hoy.paralizadas.corte, fuente(&[F_PARALIZADAS])).unwrap();
+    h
+}
+
 /// Señales de una obra que vale la pena preguntar: (clave para filtrar, etiqueta, explicación).
 /// No son acusaciones: un costo puede subir porque la obra creció, y un plazo, por lluvias.
-fn senales(o: &Obra, fecha: &str) -> Vec<(&'static str, String, String)> {
+fn senales(o: &Obra, hoy: &Hoy) -> Vec<(&'static str, String, String)> {
+    let fecha = hoy.fecha;
     let mut s = Vec::new();
+    if let Some(causa) = hoy.paralizadas.causa(&o.codigo) {
+        let causa = if causa.is_empty() || causa == "OTROS" { String::new() } else { format!(" Causa: {}.", minusculas(causa)) };
+        s.push(("alerta-paralizada", "Paralizada".to_string(), format!("La Contraloría la registra como obra paralizada a {}.{causa}", hoy.paralizadas.corte)));
+    }
     if o.costo_inicial >= 100_000.0 && o.costo >= o.costo_inicial * 2.0 {
         s.push(("alerta-costo", format!("Costo x{:.1}", o.costo / o.costo_inicial), format!("Se aprobó con un costo de {} y hoy va en {}.", soles(o.costo_inicial), soles(o.costo))));
     }
@@ -539,8 +614,8 @@ fn senales(o: &Obra, fecha: &str) -> Vec<(&'static str, String, String)> {
     s
 }
 
-fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Vec<&Contrato>>, fecha: &str, con_busqueda: bool) -> String {
-    let senales = senales(o, fecha);
+fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy, con_busqueda: bool) -> String {
+    let senales = senales(o, hoy);
     let lugar = match (o.distrito.is_empty(), o.provincia.is_empty()) {
         (false, false) => format!("{}, provincia de {}", titulo(&o.distrito), titulo(&o.provincia)),
         (true, false) => format!("Provincia de {}", titulo(&o.provincia)),
@@ -579,7 +654,8 @@ fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Ve
     if !senales.is_empty() {
         h.push_str("<div class=\"fila-chip\" style=\"margin-top:.6rem\">");
         for (_, etiqueta, _) in &senales {
-            write!(h, "<span class=\"chip reg\">{}{etiqueta}</span>", icono("circle-dot")).unwrap();
+            let clase = if etiqueta == "Paralizada" { "lento" } else { "reg" };
+            write!(h, "<span class=\"chip {clase}\">{}{etiqueta}</span>", icono("circle-dot")).unwrap();
         }
         h.push_str("</div>");
         for (_, _, texto) in &senales {
@@ -801,7 +877,7 @@ fn pagina_guia(hoy: &Hoy) -> String {
 <li><b>Va bien, va regular, va lento</b><p class=\"sub\">Compara lo gastado con el tiempo transcurrido. Hoy ya pasó el {a}% del año: «va bien» es haber gastado al menos {b}%, y «va lento» es estar por debajo de {l}%.</p></li>\
 <li><b>Por persona</b><p class=\"sub\">El presupuesto dividido entre los habitantes que el INEI calcula para este año. Sirve para comparar lugares de distinto tamaño.</p></li>\
 <li><b>Obra: pagado y avance</b><p class=\"sub\">«Pagado» es cuánta plata del costo total ya se gastó. «Avance» es cuánto de la obra está hecho, según lo registra la propia entidad. Si se pagó mucho y se avanzó poco, vale la pena preguntar.</p></li>\
-<li><b>Obras para preguntar</b><p class=\"sub\">Tres señales que salen de los datos del MEF: el costo se duplicó o más desde que se aprobó, ya pasó la fecha prevista de fin y la obra no está terminada, o el costo incluye arbitrajes con contratistas. No prueban nada malo por sí solas.</p></li>\
+<li><b>Obras para preguntar</b><p class=\"sub\">Cuatro señales: la Contraloría la registra como paralizada, el costo se duplicó o más desde que se aprobó, ya pasó la fecha prevista de fin y no está terminada, o el costo incluye arbitrajes con contratistas. Las tres últimas salen de los datos del MEF y no prueban nada malo por sí solas.</p></li>\
 <li><b>Sin concurso</b><p class=\"sub\">Contratación directa: la entidad elige al proveedor sin competencia. La ley la permite en casos como emergencias o cuando hay un único proveedor. Se marca cuando pasa de S/ 20 de cada S/ 100 contratados.</p></li>\
 <li><b>Un proveedor concentra</b><p class=\"sub\">Un solo proveedor recibió la mitad o más de lo que la entidad contrató en el año. A veces es solo una obra grande.</p></li>\
 <li><b>Contrato</b><p class=\"sub\">Un acuerdo firmado este año entre una entidad pública y una empresa o persona. Se muestra quién lo ganó, por cuánto y con qué tipo de concurso.</p></li>\
@@ -818,7 +894,7 @@ fn pagina_guia(hoy: &Hoy) -> String {
 <li><b>Algunos datos son poco precisos</b><p class=\"sub\">En regiones pequeñas las encuestas tienen pocos casos. Cuando el INEI lo advierte, la página lo dice.</p></li>\
 </ul></div>",
     );
-    let fuentes: [(&str, String, (&str, &str)); 8] = [
+    let fuentes: [(&str, String, (&str, &str)); 9] = [
         ("Presupuesto y gasto", format!("Se actualiza cada noche. Datos al {}.", fecha_larga(hoy.fecha)), F_GASTO),
         ("Obras", "Se actualiza cada noche. Costo, pagos y avance de cada inversión.".to_string(), F_OBRAS),
         ("Contratos", format!("Datos al {}. Se actualizan a mano cada cierto tiempo, porque el portal no permite la descarga automática.", fecha_larga(hoy.contratos)), F_CONTRATOS),
@@ -827,6 +903,11 @@ fn pagina_guia(hoy: &Hoy) -> String {
             "Gobernadores y alcaldes",
             if hoy.autoridades.fecha.is_empty() { "Cada noche se busca el archivo más reciente del JNE.".to_string() } else { format!("Cada noche se busca el archivo más reciente; el actual es del {}.", fecha_larga(&hoy.autoridades.fecha)) },
             F_JNE,
+        ),
+        (
+            "Obras paralizadas",
+            if hoy.paralizadas.corte.is_empty() { "Informe trimestral de la Contraloría.".to_string() } else { format!("Informe trimestral de la Contraloría; el actual es a {}. Cada noche se busca si hay uno nuevo.", hoy.paralizadas.corte) },
+            F_PARALIZADAS,
         ),
         ("Población", "Proyección del INEI para cada distrito.".to_string(), F_POBLACION),
         ("Pobreza", "Informe anual del INEI; sale cada mayo con el dato del año anterior.".to_string(), ("INEI, cifras de pobreza 2025", "https://www.gob.pe/institucion/inei/informes-publicaciones/8087825-cifras-de-pobreza-2025")),
@@ -1006,9 +1087,14 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         let mut por_anio: Vec<&Obra> = obras.iter().collect();
         por_anio.sort_by(|a, b| b.presupuesto_anio.total_cmp(&a.presupuesto_anio));
         for o in por_anio.iter().take(3) {
-            c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy.fecha, false));
+            c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, false));
         }
-        write!(c, "</ul><a class=\"boton\" href=\"obras/\">Ver las {} obras más grandes</a>{}</div>", MAX_OBRAS.min(obras.len()), fuente(&[F_OBRAS])).unwrap();
+        c.push_str("</ul>");
+        let paradas = hoy.paralizadas.de(r.depto.mef).len();
+        if paradas > 0 {
+            write!(c, "<p class=\"sub\">La Contraloría registra <a href=\"obras/#paralizadas\">{} en {nombre}</a> a {}.</p>", plural(paradas, "obra paralizada", "obras paralizadas"), hoy.paralizadas.corte).unwrap();
+        }
+        write!(c, "<a class=\"boton\" href=\"obras/\">Ver las {} obras más grandes</a>{}</div>", MAX_OBRAS.min(obras.len()), fuente(&[F_OBRAS])).unwrap();
     }
 
     let empresas = agrupar(&r.contratos.lista, |c| (c.proveedor_id.as_str(), c.proveedor.as_str()));
@@ -1187,9 +1273,9 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
     let obras: Vec<&Obra> = r.obras.lista.iter().filter(|o| o.ejecutora == m.ejecutora).collect();
     if !obras.is_empty() {
         let lugares = lugares_de(r);
-        let con = |clave: &str| obras.iter().filter(|o| senales(o, hoy.fecha).iter().any(|s| s.0 == clave)).count();
+        let con = |clave: &str| obras.iter().filter(|o| senales(o, hoy).iter().any(|s| s.0 == clave)).count();
         let mut avisos = Vec::new();
-        for (clave, uno, varios) in [("alerta-costo", "duplicó su costo", "duplicaron su costo"), ("alerta-plazo", "tiene el plazo vencido", "tienen el plazo vencido"), ("alerta-arbitraje", "tiene arbitrajes", "tienen arbitrajes")] {
+        for (clave, uno, varios) in [("alerta-paralizada", "está paralizada", "están paralizadas"), ("alerta-costo", "duplicó su costo", "duplicaron su costo"), ("alerta-plazo", "tiene el plazo vencido", "tienen el plazo vencido"), ("alerta-arbitraje", "tiene arbitrajes", "tienen arbitrajes")] {
             match con(clave) {
                 0 => {}
                 1 => avisos.push(format!("1 {uno}")),
@@ -1204,10 +1290,16 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         )
         .unwrap();
         for o in obras.iter().take(5) {
-            c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy.fecha, false));
+            c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, false));
         }
         write!(c, "</ul><a class=\"boton\" href=\"../../obras/\">Ver las obras más grandes de {region}</a>{}</div>", fuente(&[F_OBRAS])).unwrap();
     }
+
+    // Obras paralizadas ubicadas en su distrito, las ejecute quien las ejecute.
+    let clave = crate::autoridades::clave;
+    let aqui: Vec<&Paralizada> =
+        hoy.paralizadas.de(r.depto.mef).iter().filter(|p| !m.distrito.is_empty() && clave(&p.distrito) == clave(&m.distrito) && clave(&p.provincia) == clave(&m.provincia)).collect();
+    c.push_str(&bloque_paralizadas(&aqui, &format!("el distrito de {}", nombre_propio(&m.distrito)), &lugares_de(r), hoy));
 
     // Contratos que firmó este año.
     let contratos = contratos_de(m, r);
@@ -1271,7 +1363,7 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         write!(c, "</details><a class=\"boton\" href=\"../../contratos/\">Ver los contratos de {region}</a>{}</div>", fuente(&[F_CONTRATOS])).unwrap();
     }
 
-    let c = con_indice(c, &[("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("contratos", "Contratos")]);
+    let c = con_indice(c, &[("alcalde", "Quién gobierna"), ("en-que", "En qué se gasta"), ("tipo", "Sueldos u obras"), ("obras", "Obras"), ("paralizadas", "Paralizadas"), ("contratos", "Contratos")]);
     armar(
         Pagina {
             titulo: &format!("{nombre}: presupuesto, alcalde y obras {ANIO}"),
@@ -1345,8 +1437,9 @@ fn pagina_obras(r: &Region, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy)
         miles(obras.len() as u64)
     )
     .unwrap();
-    let cuenta = |clave: &str| obras.iter().take(n).filter(|o| senales(o, hoy.fecha).iter().any(|s| s.0 == clave)).count();
+    let cuenta = |clave: &str| obras.iter().take(n).filter(|o| senales(o, hoy).iter().any(|s| s.0 == clave)).count();
     let filas: Vec<String> = [
+        ("alerta-paralizada", "Están paralizadas", "según la Contraloría"),
         ("alerta-costo", "Su costo se duplicó o más", "desde que se aprobaron"),
         ("alerta-plazo", "Ya pasó su fecha de fin", "y la obra no está terminada"),
         ("alerta-arbitraje", "Tienen arbitrajes", "disputas con contratistas que subieron el costo"),
@@ -1367,9 +1460,11 @@ fn pagina_obras(r: &Region, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy)
         )
         .unwrap();
     }
-    c.push_str("<div class=\"carta\"><ul>");
+    let todas: Vec<&Paralizada> = hoy.paralizadas.de(r.depto.mef).iter().collect();
+    c.push_str(&bloque_paralizadas(&todas, nombre, &lugares, hoy));
+    c.push_str("<div class=\"carta\"><h2>Las obras más grandes</h2><ul>");
     for o in obras.iter().take(n) {
-        c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy.fecha, true));
+        c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, true));
     }
     write!(
         c,

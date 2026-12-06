@@ -5,6 +5,7 @@ mod deptos;
 mod fetch;
 mod gasto;
 mod obras;
+mod paralizadas;
 mod sitio;
 mod texto;
 
@@ -35,6 +36,8 @@ fn main() -> Result<()> {
             println!("{} consorcios con integrantes conocidos", texto::miles(consorcios.len() as u64));
             let autoridades = autoridades::leer(crudo)?;
             println!("{} alcaldes en el archivo del JNE ({})", texto::miles(autoridades.alcaldes() as u64), autoridades.fecha);
+            let paralizadas = paralizadas::leer(crudo)?;
+            println!("{} obras paralizadas según la Contraloría ({})", texto::miles(paralizadas.total() as u64), paralizadas.corte);
             let mut regiones = Vec::new();
             for d in &deptos::DEPTOS {
                 let gasto = pais.deptos.remove(d.codigo).with_context(|| format!("no hay gasto para {}", d.nombre))?;
@@ -43,7 +46,7 @@ fn main() -> Result<()> {
                 regiones.push(sitio::Region { depto: d, gasto, obras, contratos });
             }
             let fecha_contratos = fs::read_to_string(crudo.join("contratos/fecha.txt")).unwrap_or_else(|_| fecha.clone());
-            sitio::generar(&pais.total, &regiones, &consorcios, &autoridades, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
+            sitio::generar(&pais.total, &regiones, &consorcios, &autoridades, &paralizadas, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
         }
         _ => {
             println!("{AYUDA}");

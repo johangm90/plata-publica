@@ -83,6 +83,10 @@ pub fn bajar(dir: &Path) -> Result<()> {
     if let Err(e) = autoridades(dir) {
         println!("  aviso: no pude actualizar las autoridades ({e:#})");
     }
+    // Obras paralizadas (Contraloría): un informe por trimestre, cada uno en su página.
+    if let Err(e) = paralizadas(dir) {
+        println!("  aviso: no pude actualizar las obras paralizadas ({e:#})");
+    }
     Ok(())
 }
 
@@ -101,6 +105,38 @@ fn autoridades(dir: &Path) -> Result<()> {
     let (dia, url) = mejor.context("no encontré el archivo de autoridades vigentes en la página del JNE")?;
     archivo(&url, &dir.join("autoridades.xls"))?;
     fs::write(dir.join("autoridades-fecha.txt"), format!("{}-{}-{}", &dia[..4], &dia[4..6], &dia[6..]))?;
+    Ok(())
+}
+
+fn paralizadas(dir: &Path) -> Result<()> {
+    let coleccion = agente().get(crate::paralizadas::COLECCION).call().context("al pedir la lista de informes de la Contraloría")?.into_string()?;
+    // Enlaces como "/institucion/contraloria/informes-publicaciones/8855208-informe-de-obras-paralizadas-…-a-setiembre-de-2026":
+    // el número crece con cada publicación, así que el mayor es el más reciente.
+    const MARCA: &str = "/institucion/contraloria/informes-publicaciones/";
+    let mut mejor: Option<(u64, String)> = None;
+    for (i, _) in coleccion.match_indices(MARCA) {
+        let resto = &coleccion[i..];
+        let ruta = &resto[..resto.find('"').unwrap_or(resto.len())];
+        let numero: String = ruta[MARCA.len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+        let Ok(numero) = numero.parse::<u64>() else { continue };
+        if ruta.contains("obras-paralizadas") && mejor.as_ref().is_none_or(|(n, _)| *n < numero) {
+            mejor = Some((numero, ruta.to_string()));
+        }
+    }
+    let (_, ruta) = mejor.context("no encontré informes de obras paralizadas en la página de la Contraloría")?;
+    let url = format!("https://www.gob.pe{ruta}");
+    let pagina = agente().get(&url).call().context("al pedir el informe de la Contraloría")?.into_string()?;
+    // El anexo 1 es la base de datos con la lista de obras.
+    let fin = pagina.to_lowercase().match_indices(".xlsx").map(|(i, _)| i + 5).find(|fin| {
+        pagina[..*fin].rfind("https://").is_some_and(|ini| pagina[ini..*fin].contains("anexo-n-01") && !pagina[ini..*fin].contains('"'))
+    });
+    let fin = fin.context("el informe de la Contraloría no trae el anexo con la lista de obras")?;
+    let ini = pagina[..fin].rfind("https://").unwrap();
+    archivo(&pagina[ini..fin], &dir.join("paralizadas.xlsx"))?;
+    // "…-a-setiembre-de-2026" -> "setiembre de 2026".
+    let corte = ruta.rsplit("-a-").next().unwrap_or("").replace('-', " ");
+    let corte = if corte.contains(" de ") { corte } else { corte.replacen(' ', " de ", 1) };
+    fs::write(dir.join("paralizadas.txt"), format!("{corte}\n{url}\n"))?;
     Ok(())
 }
 

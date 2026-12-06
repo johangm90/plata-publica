@@ -60,6 +60,11 @@ llevar su enlace.
   cruzan por nombre. Solo se muestra a quien el archivo da como vigente en la
   fecha de los datos: cuando el JNE publique a las autoridades del periodo
   siguiente, aparecen solas.
+- **Obras paralizadas**: Contraloría, informe trimestral de obras paralizadas
+  (https://www.gob.pe/institucion/contraloria/colecciones/18230-obras-paralizadas-documentos),
+  anexo 1 en Excel. `plata bajar` busca cada noche el informe más reciente. Se
+  cruza con las obras del MEF por el código único de inversión (CUI) y con cada
+  distrito por nombre.
 - **Página por municipalidad**: junta su gasto (MEF), su alcalde (JNE), las obras
   que ejecuta (mismo código de ejecutora en gasto e inversiones) y los contratos
   que firmó (OECE). El OECE no usa los códigos del MEF, así que los contratos se
