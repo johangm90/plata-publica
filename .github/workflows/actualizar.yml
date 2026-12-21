@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "static/**", "Cargo.*", ".github/workflows/actualizar.yml"]
+    paths: ["src/**", "static/**", "textos/**", "Cargo.*", ".github/workflows/actualizar.yml"]
 
 concurrency:
   group: actualizar

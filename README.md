@@ -12,11 +12,41 @@ hosting de archivos.
 ```sh
 cargo build --release
 ./target/release/plata bajar     # ~1.2 GB a data/raw/nacional; tarda unos 7 min
-./target/release/plata generar   # crea dist/ con las 25 regiones en ~30 s
+./target/release/plata generar   # crea dist/ con las 25 regiones en ~30 s (por lengua)
 python3 -m http.server 8000 --directory dist   # para verlo en local
 ```
 
 `cargo test` corre las pruebas de formato de montos, nombres y fechas.
+
+## Lenguas
+
+El sitio está escrito en español, pero todos sus textos se pueden traducir. En el
+código cada texto visible va envuelto en `t("…")`, o en `tf!("… {nombre} …", nombre = valor)`
+cuando lleva datos; el mismo texto en español es la clave de su traducción. Las
+constantes que se traducen al mostrarse usan `tx("…")`.
+
+Para traducir a una lengua (hoy: `qu` quechua sureño y `ay` aimara):
+
+```sh
+./target/release/plata textos qu   # pone al día textos/qu.txt
+```
+
+`textos/qu.txt` trae cada texto en español (`es:`) seguido de su traducción
+(`tr:`, vacía hasta que alguien la escribe). Lo que va entre llaves es un dato y
+se deja igual; las marcas como `<b>` también. Volver a correr el comando
+conserva lo traducido, añade los textos nuevos y quita los que ya no existen.
+
+`plata generar` publica una lengua cuando tiene traducido al menos el 95 % de
+sus textos: la genera en su carpeta (`dist/qu/`, con las mismas rutas que el
+español), con su propio `sitemap.xml`, enlaces `hreflang` entre lenguas y un
+selector de lengua al pie de cada página. Mientras ninguna llegue al 95 %, el
+sitio sale solo en español, igual que antes. Las traducciones tienen que
+escribirlas o revisarlas hablantes de la lengua: no se publica una traducción
+automática sin revisar.
+
+Lo que no se traduce: los nombres que vienen en los datos oficiales (obras,
+entidades, empresas, títulos de informes de la Contraloría, modalidades de
+contratación).
 
 ## De dónde salen los datos
 
@@ -165,6 +195,13 @@ contratos muestra de qué día son sus datos.
   (ver `static/mapa.LICENCIA.txt`).
 
 ## Pendiente
+
+- Quien traduzca y revise el quechua y el aimara. Comprobar que la letra de
+  títulos (`static/letra.woff2`, recortada al español) tenga los caracteres de
+  esas escrituras, como el apóstrofo de *ch'aki* o la diéresis del aimara.
+- Cada lengua publicada suma unos 2,400 archivos; Cloudflare Pages admite
+  20,000 por sitio en el plan gratuito.
+
 
 - Los datos del MEF vienen en mayúsculas y a menudo sin tildes; los nombres se
   arreglan de forma aproximada (`src/texto.rs`).
