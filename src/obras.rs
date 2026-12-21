@@ -12,6 +12,8 @@ pub struct Obra {
     pub ejecutora: String,
     pub provincia: String,
     pub distrito: String,
+    /// Ubigeo del INEI del lugar de la obra ("030506"); vacío si no lo trae.
+    pub ubigeo: String,
     /// Costo total actualizado de la obra.
     pub costo: f64,
     /// Todo lo pagado desde que empezó, incluido este año.
@@ -48,7 +50,7 @@ pub fn leer(ruta: &Path) -> Result<HashMap<String, Obras>> {
         cabecera.iter().position(|h| h.trim_start_matches('\u{feff}') == nombre).with_context(|| format!("falta la columna {nombre}"))
     };
     let (c_cui, c_nombre, c_entidad, c_estado) = (col("CODIGO_UNICO")?, col("NOMBRE_INVERSION")?, col("ENTIDAD")?, col("ESTADO")?);
-    let (c_prov, c_dist, c_dep) = (col("PROVINCIA")?, col("DISTRITO")?, col("DEPARTAMENTO")?);
+    let (c_prov, c_dist, c_dep, c_ubigeo) = (col("PROVINCIA")?, col("DISTRITO")?, col("DEPARTAMENTO")?, col("UBIGEO")?);
     let (c_costo, c_antes, c_dev, c_pim) =
         (col("COSTO_ACTUALIZADO")?, col("DEVEN_ACUMUL_ANIO_ANT")?, col("DEV_ANIO_ACTUAL")?, col("PIM_ANIO_ACTUAL")?);
     let (c_tiene, c_fisico) = (col("TIENE_AVAN_FISICO")?, col("AVANCE_FISICO")?);
@@ -78,6 +80,7 @@ pub fn leer(ruta: &Path) -> Result<HashMap<String, Obras>> {
             ejecutora: txt(c_ejec).trim_end_matches(".0").to_string(),
             provincia: limpio(c_prov),
             distrito: limpio(c_dist),
+            ubigeo: txt(c_ubigeo).trim_end_matches(".0").to_string(),
             costo: num(c_costo),
             pagado: num(c_antes) + dev,
             presupuesto_anio: pim,
