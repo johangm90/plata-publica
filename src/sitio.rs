@@ -228,8 +228,10 @@ pub fn generar(pais: &Gasto, regiones: &[Region], varias: &Obras, consorcios: &C
                 rutas.push(format!("{carpeta}/obras/"));
             }
         }
-        for (ejecutora, ruta) in rutas_munis(&r.gasto.municipalidades) {
-            let Some(m) = r.gasto.municipalidades.iter().find(|m| m.ejecutora == ejecutora) else { continue };
+        let rutas_m = rutas_munis(&r.gasto.municipalidades);
+        for m in &r.gasto.municipalidades {
+            let Some(ruta) = rutas_m.get(m.ejecutora.as_str()) else { continue };
+
             let carpeta = format!("{s}/municipalidades/{ruta}");
             peso += escribir(dist, &carpeta, &pagina_municipalidad(m, r, &por_obra, consorcios, &hoy), &[n, "Municipalidades", &municipalidad(&m.nombre)])?;
             rutas.push(format!("{carpeta}/"));
@@ -1658,7 +1660,7 @@ fn compras<'a>(contratos: impl Iterator<Item = &'a Contrato>) -> Compras<'a> {
         }
         por_proveedor.entry(k.proveedor_id.as_str()).or_insert((k.proveedor.as_str(), 0.0)).1 += k.monto;
     }
-    if let Some((id, (nombre, monto))) = por_proveedor.into_iter().max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)) {
+    if let Some((id, (nombre, monto))) = por_proveedor.into_iter().max_by(|a, b| a.1 .1.total_cmp(&b.1 .1).then_with(|| b.0.cmp(a.0))) {
         r.mayor = (id, nombre, monto);
     }
     r
@@ -2028,7 +2030,7 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
             e.2 += 1;
         }
         let mut empresas: Vec<(&str, (&str, f64, usize))> = empresas.into_iter().collect();
-        empresas.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
+        empresas.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1).then_with(|| a.0.cmp(b.0)));
         write!(
             c,
             "<div class=\"carta\" id=\"contratos\"><h2>A quién le contrató</h2><p class=\"sub\">En {ANIO} firmó {} por {} con {}. Datos al {}.</p>",
@@ -2695,7 +2697,7 @@ fn agrupar<'a>(lista: &'a [Contrato], de: fn(&'a Contrato) -> (&'a str, &'a str)
             g
         })
         .collect();
-    v.sort_by(|a, b| b.monto.total_cmp(&a.monto));
+    v.sort_by(|a, b| b.monto.total_cmp(&a.monto).then_with(|| a.id.cmp(b.id)));
     v
 }
 
@@ -2817,7 +2819,8 @@ fn pagina_contratos(r: &Region, consorcios: &Consorcios, hoy: &Hoy) -> String {
         }
     }
     let mut detras: Vec<(&str, (&str, usize, f64))> = detras.into_iter().filter(|(_, v)| v.1 >= 2).collect();
-    detras.sort_by(|a, b| b.1 .2.total_cmp(&a.1 .2));
+    detras.sort_by(|a, b| b.1 .2.total_cmp(&a.1 .2).then_with(|| a.0.cmp(b.0)));
+
     if !detras.is_empty() {
         c.push_str(
             "<div class=\"carta\" id=\"consorcios\"><h2>Empresas que están en varios consorcios</h2>\

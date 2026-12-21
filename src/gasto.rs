@@ -80,7 +80,8 @@ impl Acumulador {
         self.g.fuentes = ordenar(self.fuentes);
         self.g.regionales = ordenar(self.regionales);
         self.g.municipalidades = self.munis.into_values().collect();
-        self.g.municipalidades.sort_by(|a, b| b.total.presupuesto.total_cmp(&a.total.presupuesto));
+        // Los empates se ordenan por código: el sitio sale igual en cada corrida.
+        self.g.municipalidades.sort_by(|a, b| b.total.presupuesto.total_cmp(&a.total.presupuesto).then_with(|| a.ejecutora.cmp(&b.ejecutora)));
         self.g
     }
 }
@@ -88,8 +89,9 @@ impl Acumulador {
 /// De mayor a menor presupuesto.
 pub fn ordenar(mapa: HashMap<String, Monto>) -> Vec<(String, Monto)> {
     let mut v: Vec<_> = mapa.into_iter().collect();
-    v.sort_by(|a, b| b.1.presupuesto.total_cmp(&a.1.presupuesto));
+    v.sort_by(|a, b| b.1.presupuesto.total_cmp(&a.1.presupuesto).then_with(|| a.0.cmp(&b.0)));
     v
+
 }
 
 fn sumar_en(mapa: &mut HashMap<String, Monto>, clave: &str, pim: f64, dev: f64) {
