@@ -88,7 +88,9 @@ fn main() -> Result<()> {
             let fecha_contratos = fs::read_to_string(crudo.join("contratos/fecha.txt")).unwrap_or_else(|_| fecha.clone());
             let control = control::leer(crudo, fetch::anio());
             println!("{} informes de control de la Contraloría", texto::miles(control.total as u64));
-            sitio::generar(&pais.total, &regiones, &consorcios, &autoridades, &paralizadas, &sancionados, &control, &directorio.proveedores, &anterior, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
+            // Las que abarcan varios departamentos no son de ninguna región.
+            let varias = obras.remove("-MUL.DEP-").unwrap_or_default();
+            sitio::generar(&pais.total, &regiones, &varias,&consorcios, &autoridades, &paralizadas, &sancionados, &control, &directorio.proveedores, &anterior, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
         }
         _ => {
             println!("{AYUDA}");

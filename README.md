@@ -29,7 +29,13 @@ actualiza a diario:
   presupuesto (PIM) viene en las filas de mes 0 y el gasto (devengado) en los
   meses 1 a 12.
 - **Obras**: «Detalle de inversiones» de Invierte.pe, agrupado por
-  `DEPARTAMENTO`. Se muestran las activas con presupuesto o gasto este año.
+  `DEPARTAMENTO`. Se muestran todas las activas con presupuesto o gasto este año
+  (unas 45 mil): cada provincia tiene su página con todas sus obras
+  (`<región>/provincias/<provincia>/obras/`), ubicadas por el `UBIGEO` y, si no
+  lo traen, por el nombre de la provincia. La página de obras de la región
+  muestra las 150 de mayor costo y busca entre todas con `obras/todas.txt`, que
+  se baja solo al escribir (`static/obras.js`). Las de varios departamentos
+  (`-MUL.DEP-`) están en `varias-regiones/`.
   «Plata pagada» es el devengado de años anteriores más el de este año,
   dividido entre el costo actualizado.
 

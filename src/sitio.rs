@@ -34,6 +34,7 @@ const ICONOS: &str = include_str!("../static/iconos.txt");
 /// Indicadores del INEI por departamento (ver scripts/indicadores.py).
 const MAPA_JS: &str = include_str!("../static/mapa.js");
 const BUSCAR_JS: &str = include_str!("../static/buscar.js");
+const OBRAS_JS: &str = include_str!("../static/obras.js");
 /// Contorno de las provincias de cada departamento (ver scripts/provincias.py).
 const PROVINCIAS: &str = include_str!("../static/provincias.txt");
 const DISTRITOS: &str = include_str!("../static/distritos.txt");
@@ -153,7 +154,7 @@ struct Hoy<'a> {
     dias_restantes: i64,
 }
 
-pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, sancionados: &Sancionados, control: &crate::control::Control, proveedores: &HashMap<String, String>, anterior: &Resumen, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
+pub fn generar(pais: &Gasto, regiones: &[Region], varias: &Obras, consorcios: &Consorcios, autoridades: &Autoridades, paralizadas: &Paralizadas, sancionados: &Sancionados, control: &crate::control::Control, proveedores: &HashMap<String, String>, anterior: &Resumen, fecha: &str, fecha_contratos: &str, dist: &Path) -> Result<()> {
     fs::create_dir_all(dist)?;
     fs::write(dist.join("sw.js"), include_str!("../static/sw.js"))?;
     fs::write(dist.join("icono.svg"), include_str!("../static/icono.svg"))?;
@@ -203,20 +204,29 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
         por_obra.entry(c.cui.as_str()).or_default().push(c);
     }
 
-    let mut peso = escribir(dist, "", &portada(pais, &orden, &hoy), &[])?;
+    let mut peso = escribir(dist, "", &portada(pais, &orden, varias.lista.len(), &hoy), &[])?;
     peso += escribir(dist, "como-leer", &pagina_guia(&hoy), &["Cómo leer estas cifras"])?;
     let mut rutas = vec![String::new(), "como-leer/".to_string()];
     for (i, r) in orden.iter().enumerate() {
         let (s, n) = (r.depto.slug, r.depto.nombre);
         peso += escribir(dist, s, &pagina_region(r, i + 1, orden.len(), &por_obra, consorcios, &hoy), &[n])?;
         peso += escribir(dist, &format!("{s}/municipalidades"), &pagina_municipalidades(r, &hoy), &[n, "Municipalidades"])?;
-        peso += escribir(dist, &format!("{s}/obras"), &pagina_obras(r, &por_obra, &hoy), &[n, "Obras"])?;
+        let provincias = provincias_de(r);
+        let por_provincia = obras_por_provincia(r, &provincias);
+        peso += escribir(dist, &format!("{s}/obras"), &pagina_obras(r, &provincias, &por_provincia, &por_obra, &hoy), &[n, "Obras"])?;
+        // Todas las obras de la región, para el buscador de su página de obras: se baja al usarlo.
+        fs::write(dist.join(s).join("obras/todas.txt"), indice_obras(r, &provincias, &por_provincia, &hoy))?;
         peso += escribir(dist, &format!("{s}/contratos"), &pagina_contratos(r, consorcios, &hoy), &[n, "Contratos"])?;
         rutas.extend([format!("{s}/"), format!("{s}/municipalidades/"), format!("{s}/obras/"), format!("{s}/contratos/")]);
-        for p in provincias_de(r) {
+        for (i, p) in provincias.iter().enumerate() {
             let carpeta = format!("{s}/provincias/{}", p.ruta);
-            peso += escribir(dist, &carpeta, &pagina_provincia(&p, r, &hoy), &[n, &format!("Provincia de {}", p.nombre)])?;
+            let suyas = &por_provincia[i];
+            peso += escribir(dist, &carpeta, &pagina_provincia(p, r, suyas, &hoy), &[n, &format!("Provincia de {}", p.nombre)])?;
             rutas.push(format!("{carpeta}/"));
+            if !suyas.is_empty() {
+                peso += escribir(dist, &format!("{carpeta}/obras"), &pagina_obras_provincia(p, r, suyas, &por_obra, &hoy), &[n, &format!("Provincia de {}", p.nombre), "Obras"])?;
+                rutas.push(format!("{carpeta}/obras/"));
+            }
         }
         for (ejecutora, ruta) in rutas_munis(&r.gasto.municipalidades) {
             let Some(m) = r.gasto.municipalidades.iter().find(|m| m.ejecutora == ejecutora) else { continue };
@@ -224,6 +234,10 @@ pub fn generar(pais: &Gasto, regiones: &[Region], consorcios: &Consorcios, autor
             peso += escribir(dist, &carpeta, &pagina_municipalidad(m, r, &por_obra, consorcios, &hoy), &[n, "Municipalidades", &municipalidad(&m.nombre)])?;
             rutas.push(format!("{carpeta}/"));
         }
+    }
+    if !varias.lista.is_empty() {
+        peso += escribir(dist, "varias-regiones", &pagina_varias(varias, &por_obra, &hoy), &["Obras en varias regiones"])?;
+        rutas.push("varias-regiones/".to_string());
     }
     fs::write(dist.join("buscar.txt"), indice(&orden))?;
     // Para los buscadores: la lista de páginas y la fecha de los datos.
@@ -702,21 +716,144 @@ fn senales(o: &Obra, hoy: &Hoy) -> Vec<(&'static str, String, String)> {
     s
 }
 
-fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy, con_busqueda: bool) -> String {
-    let senales = senales(o, hoy);
-    let lugar = match (o.distrito.is_empty(), o.provincia.is_empty()) {
+/// "Yanahuara, provincia de Arequipa", o vacío si la obra no dice dónde está.
+fn lugar_obra(o: &Obra) -> String {
+    match (o.distrito.is_empty(), o.provincia.is_empty()) {
         (false, false) => format!("{}, provincia de {}", nombre_propio(&o.distrito), nombre_propio(&o.provincia)),
         (true, false) => format!("Provincia de {}", nombre_propio(&o.provincia)),
         _ => String::new(),
-    };
+    }
+}
+
+/// Lo que el buscador de una obra necesita además de lo que se ve: su código y sus señales.
+fn busqueda_obra(o: &Obra, senales: &[(&'static str, String, String)]) -> String {
+    let claves: Vec<&str> = senales.iter().map(|s| s.0).collect();
+    format!("{} {}", o.codigo, claves.join(" "))
+}
+
+const FICHA: &str = "https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo=";
+
+/// Fila corta de una obra, para las listas largas: nombre, quién la hace, cuánto cuesta y cómo va.
+fn fila_obra(o: &Obra, lugares: &HashSet<String>, hoy: &Hoy) -> String {
+    let senales = senales(o, hoy);
+    let lugar = lugar_obra(o);
+    let mut h = format!(
+        "<li data-q=\"{}\"><b>{}</b><p class=\"sub\">{}{}</p><p class=\"sub\">{}</p>",
+        esc(&busqueda_obra(o, &senales)),
+        esc(&nombre_breve(&oracion(&o.nombre, lugares), 160)),
+        esc(&titulo(&o.entidad)),
+        if lugar.is_empty() { String::new() } else { format!(". {}", esc(&lugar)) },
+        resumen_obra(o),
+    );
+    chips_obra(&mut h, &senales);
+    write!(h, "<p class=\"sub\"><a href=\"{FICHA}{c}&amp;tipo=2\">Ficha oficial {c}</a></p></li>", c = esc(&o.codigo)).unwrap();
+    h
+}
+
+/// "Cuesta S/ 2,3 millones. Pagado: 40%. Avance de obra: 35%."
+fn resumen_obra(o: &Obra) -> String {
+    let mut s = format!("Cuesta {}. Pagado: {}%.", soles(o.costo), pct(o.pagado, o.costo));
+    if let Some(f) = o.avance_fisico {
+        write!(s, " Avance de obra: {}%.", f.round() as u32).unwrap();
+    }
+    s
+}
+
+fn chips_obra(h: &mut String, senales: &[(&'static str, String, String)]) {
+    if senales.is_empty() {
+        return;
+    }
+    h.push_str("<div class=\"fila-chip\" style=\"margin-top:.4rem\">");
+    for (clave, etiqueta, _) in senales {
+        let clase = if *clave == "alerta-paralizada" { "lento" } else { "reg" };
+        write!(h, "<span class=\"chip {clase}\">{}{etiqueta}</span>", icono("circle-dot")).unwrap();
+    }
+    h.push_str("</div>");
+}
+
+/// Las obras de la región repartidas entre sus provincias (en el orden de `provincias`),
+/// de mayor a menor costo. Se ubican por el ubigeo y, si no lo traen o es de otra región,
+/// por el nombre de la provincia (que el MEF a veces escribe distinto: «Nasca», «Nazca»).
+/// Las que no se pueden ubicar no entran.
+fn obras_por_provincia<'a>(r: &'a Region, provincias: &[Provincia]) -> Vec<Vec<&'a Obra>> {
+    let clave = crate::autoridades::clave;
+    let por_codigo: HashMap<&str, usize> = provincias.iter().enumerate().map(|(i, p)| (p.codigo.as_str(), i)).collect();
+    let por_nombre: HashMap<String, usize> = provincias.iter().enumerate().map(|(i, p)| (clave(&p.nombre), i)).collect();
+    let mut salida = vec![Vec::new(); provincias.len()];
+    for o in &r.obras.lista {
+        let i = o.ubigeo.get(..4).and_then(|c| por_codigo.get(c)).or_else(|| (!o.provincia.is_empty()).then(|| por_nombre.get(&clave(&o.provincia))).flatten());
+        if let Some(i) = i {
+            salida[*i].push(o);
+        }
+    }
+    salida
+}
+
+/// Todas las obras de la región para el buscador de su página de obras, una por línea:
+/// `código|nombre|entidad y lugar|dirección|claves de sus señales|costo|pagado|avance|señales`.
+fn indice_obras(r: &Region, provincias: &[Provincia], por_provincia: &[Vec<&Obra>], hoy: &Hoy) -> String {
+    let lugares = lugares_de(r);
+    let limpio = |s: &str| s.replace(['|', '\n'], " ");
+    let mut destino: HashMap<&str, String> = HashMap::new();
+    for (p, obras) in provincias.iter().zip(por_provincia) {
+        for o in obras {
+            destino.insert(o.codigo.as_str(), format!("../provincias/{}/obras/", p.ruta));
+        }
+    }
+    let mut h = String::new();
+    for o in &r.obras.lista {
+        let senales = senales(o, hoy);
+        let etiquetas: Vec<String> = senales.iter().map(|s| format!("{}{}", if s.0 == "alerta-paralizada" { "!" } else { "" }, s.1.replace(',', "."))).collect();
+        writeln!(
+            h,
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            o.codigo,
+            limpio(&nombre_breve(&oracion(&o.nombre, &lugares), 160)),
+            limpio(&[titulo(&o.entidad), lugar_obra(o)].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(". ")),
+            destino.get(o.codigo.as_str()).cloned().unwrap_or_else(|| format!("{FICHA}{}&tipo=2", o.codigo)),
+            senales.iter().map(|s| s.0).collect::<Vec<_>>().join(" "),
+            soles(o.costo),
+            pct(o.pagado, o.costo),
+            o.avance_fisico.map(|f| (f.round() as u32).to_string()).unwrap_or_default(),
+            etiquetas.join(","),
+        )
+        .unwrap();
+    }
+    h
+}
+
+/// Tarjeta "Obras para preguntar": cuántas obras de la lista tienen cada señal,
+/// con un botón que las filtra.
+fn alertas_obras(obras: &[&Obra], de_cuales: &str, hoy: &Hoy) -> String {
+    let cuenta = |clave: &str| obras.iter().filter(|o| senales(o, hoy).iter().any(|s| s.0 == clave)).count();
+    let filas: Vec<String> = [
+        ("alerta-paralizada", "Están paralizadas", "según la Contraloría"),
+        ("alerta-costo", "Su costo se duplicó o más", "desde que se aprobaron"),
+        ("alerta-plazo", "Ya pasó su fecha de fin", "y la obra no está terminada"),
+        ("alerta-arbitraje", "Tienen arbitrajes", "disputas con contratistas que subieron el costo"),
+    ]
+    .iter()
+    .filter_map(|(clave, que, nota)| {
+        let k = cuenta(clave);
+        (k > 0).then(|| format!("<li><button class=\"todo fil\" data-f=\"{clave}\"><div class=\"t\"><b>{que}</b><span class=\"n dato\">{}</span></div><p class=\"sub\">{nota}. Toca para verlas.</p></button></li>", miles(k as u64)))
+    })
+    .collect();
+    if filas.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<div class=\"carta\" id=\"alertas\"><h2>Obras para preguntar</h2><p class=\"sub\">{de_cuales} No son acusaciones: un costo puede subir porque la obra creció y un plazo puede vencer por lluvias. Pero son las primeras por las que vale la pena preguntar.</p><ul>{}</ul>\
+<p><button class=\"boton fil\" data-f=\"\" style=\"width:100%;border:0;font:inherit;font-weight:650;color:var(--verde);cursor:pointer\">Ver todas las obras</button></p>{}</div>",
+        filas.join(""),
+        fuente(&[F_OBRAS])
+    )
+}
+
+fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy, con_busqueda: bool) -> String {
+    let senales = senales(o, hoy);
+    let lugar = lugar_obra(o);
     let p = pct(o.pagado, o.costo);
-    let attr = if con_busqueda {
-        let claves: Vec<&str> = senales.iter().map(|s| s.0).collect();
-        let q = sin_tildes(&format!("{} {} {} {} {} {}", o.nombre, o.entidad, o.distrito, o.provincia, o.codigo, claves.join(" ")));
-        format!(" data-q=\"{}\"", esc(&q))
-    } else {
-        String::new()
-    };
+    let attr = if con_busqueda { format!(" data-q=\"{}\"", esc(&busqueda_obra(o, &senales))) } else { String::new() };
     let mut h = format!("<li{attr}><b>{}</b><p class=\"sub\">{}", esc(&nombre_breve(&oracion(&o.nombre, lugares), 160)), esc(&titulo(&o.entidad)));
     if !lugar.is_empty() {
         write!(h, ". {}", esc(&lugar)).unwrap();
@@ -740,12 +877,7 @@ fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Ve
         .unwrap();
     }
     if !senales.is_empty() {
-        h.push_str("<div class=\"fila-chip\" style=\"margin-top:.6rem\">");
-        for (_, etiqueta, _) in &senales {
-            let clase = if etiqueta == "Paralizada" { "lento" } else { "reg" };
-            write!(h, "<span class=\"chip {clase}\">{}{etiqueta}</span>", icono("circle-dot")).unwrap();
-        }
-        h.push_str("</div>");
+        chips_obra(&mut h, &senales);
         for (_, _, texto) in &senales {
             write!(h, "<p class=\"sub\">{texto}</p>").unwrap();
         }
@@ -771,7 +903,7 @@ fn tarjeta_obra(o: &Obra, lugares: &HashSet<String>, por_obra: &HashMap<&str, Ve
     }
     write!(
         h,
-        "<p class=\"sub\" style=\"margin-top:.5rem\">{}. <a href=\"https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={c}&amp;tipo=2\">Ficha oficial {c}</a></p>",
+        "<p class=\"sub\" style=\"margin-top:.5rem\">{}. <a href=\"{FICHA}{c}&amp;tipo=2\">Ficha oficial {c}</a></p>",
         datos.join(". "),
         c = esc(&o.codigo)
     )
@@ -991,7 +1123,7 @@ fn mapa_provincias(r: &Region) -> String {
 }
 
 /// La página de una provincia: el mapa de sus distritos y sus municipalidades.
-fn pagina_provincia(p: &Provincia, r: &Region, hoy: &Hoy) -> String {
+fn pagina_provincia(p: &Provincia, r: &Region, obras: &[&Obra], hoy: &Hoy) -> String {
     let (region, n) = (r.depto.nombre, p.munis.len());
     let v = pct(p.total.gastado, p.total.presupuesto);
     let rutas = rutas_munis(&r.gasto.municipalidades);
@@ -1044,6 +1176,19 @@ fn pagina_provincia(p: &Provincia, r: &Region, hoy: &Hoy) -> String {
         write!(c, "<p>{d}</p>").unwrap();
     }
     write!(c, "{}</div>", fuente(&[F_GASTO, F_POBLACION, F_PARALIZADAS])).unwrap();
+
+    if !obras.is_empty() {
+        let costo: f64 = obras.iter().map(|o| o.costo).sum();
+        write!(
+            c,
+            "<div class=\"carta\" id=\"obras\"><h2>Sus obras</h2><p>En la provincia hay {} con presupuesto en {ANIO}, que cuestan {} en total, las haga quien las haga: municipalidades, Gobierno Regional o ministerios.</p><a class=\"boton\" href=\"obras/\">Ver {}</a>{}</div>",
+            plural(obras.len(), "obra", "obras"),
+            soles(costo),
+            if obras.len() == 1 { "la obra".to_string() } else { format!("las {} obras", miles(obras.len() as u64)) },
+            fuente(&[F_OBRAS])
+        )
+        .unwrap();
+    }
 
     c.push_str("<div class=\"carta\" id=\"municipalidades\"><h2>Sus municipalidades</h2><ul>");
     let mut munis = p.munis.clone();
@@ -1131,6 +1276,13 @@ fn indice(orden: &[&Region]) -> String {
             writeln!(prov, "p|{}|{n}|{s}/provincias/{}/", limpio(&p.nombre), p.ruta).unwrap();
         }
         let lugares = lugares_de(r);
+        let provincias = provincias_de(r);
+        let mut destino: HashMap<&str, String> = HashMap::new();
+        for (p, obras) in provincias.iter().zip(obras_por_provincia(r, &provincias)) {
+            for o in obras {
+                destino.insert(o.codigo.as_str(), format!("{s}/provincias/{}/obras/", p.ruta));
+            }
+        }
         let rutas = rutas_munis(&r.gasto.municipalidades);
         for m in &r.gasto.municipalidades {
             let Some(ruta) = rutas.get(m.ejecutora.as_str()) else { continue };
@@ -1138,7 +1290,8 @@ fn indice(orden: &[&Region]) -> String {
         }
         for o in r.obras.lista.iter().take(MAX_OBRAS) {
             let lugar = if o.distrito.is_empty() { n.to_string() } else { format!("{}, {n}", nombre_propio(&o.distrito)) };
-            writeln!(obra, "o|{}|{lugar}|{s}/obras/#q={}", limpio(&nombre_breve(&oracion(&o.nombre, &lugares), 110)), o.codigo).unwrap();
+            let pagina = destino.get(o.codigo.as_str()).cloned().unwrap_or_else(|| format!("{s}/obras/"));
+            writeln!(obra, "o|{}|{lugar}|{pagina}#q={}", limpio(&nombre_breve(&oracion(&o.nombre, &lugares), 110)), o.codigo).unwrap();
         }
         let mut vistas: Vec<&str> = Vec::new();
         for k in r.contratos.lista.iter().take(MAX_CONTRATOS) {
@@ -1154,7 +1307,7 @@ fn indice(orden: &[&Region]) -> String {
 
 // ---------------------------------------------------------------- páginas
 
-fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
+fn portada(pais: &Gasto, orden: &[&Region], varias: usize, hoy: &Hoy) -> String {
     let p = pct(pais.total.gastado, pais.total.presupuesto);
     // Arriba va lo mínimo, para que el mapa se vea sin bajar: título, buscador y mapa.
     let mut c = String::from("<h1>¿Cómo se gasta la plata de tu región?</h1><div class=\"busca\"><input id=\"b\" type=\"search\" autocomplete=\"off\" enterkeyhint=\"search\" aria-label=\"Busca un distrito, una obra o una empresa\" placeholder=\"Busca tu distrito, una obra o una empresa\"><ul id=\"br\" hidden></ul><p class=\"sub\" id=\"bc\" aria-live=\"polite\"></p></div><div class=\"carta\"><h2 id=\"mt\">Cuánto gastó cada región</h2>");
@@ -1188,7 +1341,11 @@ fn portada(pais: &Gasto, orden: &[&Region], hoy: &Hoy) -> String {
         )
         .unwrap();
     }
-    c.push_str("</ol></div>");
+    c.push_str("</ol>");
+    if varias > 0 {
+        write!(c, "<p class=\"sub\">Además hay <a href=\"varias-regiones/\">{}</a>, como carreteras y redes nacionales.</p>", plural(varias, "obra que abarca varias regiones", "obras que abarcan varias regiones")).unwrap();
+    }
+    c.push_str("</div>");
     armar(
         Pagina {
             titulo: &format!("{NOMBRE}: presupuesto y gasto público del Perú, región por región"),
@@ -1448,7 +1605,7 @@ fn pagina_region(r: &Region, puesto: usize, de: usize, por_obra: &HashMap<&str, 
         if paradas > 0 {
             write!(c, "<p class=\"sub\">La Contraloría registra <a href=\"obras/#paralizadas\">{} en {nombre}</a> a {}.</p>", plural(paradas, "obra paralizada", "obras paralizadas"), hoy.paralizadas.corte).unwrap();
         }
-        write!(c, "<a class=\"boton\" href=\"obras/\">Ver las {} obras más grandes</a>{}</div>", MAX_OBRAS.min(obras.len()), fuente(&[F_OBRAS])).unwrap();
+        write!(c, "<a class=\"boton\" href=\"obras/\">Ver {}</a>{}</div>", if obras.len() == 1 { "la obra".to_string() } else { format!("las {} obras", miles(obras.len() as u64)) }, fuente(&[F_OBRAS])).unwrap();
     }
 
     let empresas = agrupar(&r.contratos.lista, |c| (c.proveedor_id.as_str(), c.proveedor.as_str()));
@@ -1826,15 +1983,30 @@ fn pagina_municipalidad(m: &Municipalidad, r: &Region, por_obra: &HashMap<&str, 
         }
         write!(
             c,
-            "<div class=\"carta\" id=\"obras\"><h2>Sus obras</h2><p class=\"sub\">Tiene {} con presupuesto este año.{} Estas son las de mayor costo.</p><ul>",
+            "<div class=\"carta\" id=\"obras\"><h2>Sus obras</h2><p class=\"sub\">Tiene {} con presupuesto este año.{}{}</p><ul>",
             plural(obras.len(), "obra", "obras"),
-            if avisos.is_empty() { String::new() } else { format!(" De ellas, {}.", avisos.join(", ")) }
+            if avisos.is_empty() { String::new() } else { format!(" De ellas, {}.", avisos.join(", ")) },
+            if obras.len() > 5 { " Primero van las cinco de mayor costo." } else { "" }
         )
         .unwrap();
         for o in obras.iter().take(5) {
             c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, false));
         }
-        write!(c, "</ul><a class=\"boton\" href=\"../../obras/\">Ver las obras más grandes de {region}</a>{}</div>", fuente(&[F_OBRAS])).unwrap();
+        c.push_str("</ul>");
+        if obras.len() > 5 {
+            let resto = obras.len() - 5;
+            let resumen = if resto > 100 { "Ver 100 obras más".to_string() } else { format!("Ver las otras {resto}") };
+            write!(c, "<details class=\"mas\"><summary>{resumen}</summary><ul>").unwrap();
+            // Hay municipalidades con cientos de obras (las del canon minero): pasado un punto, la lista sigue en su provincia.
+            for o in obras.iter().skip(5).take(100) {
+                c.push_str(&fila_obra(o, &lugares, hoy));
+            }
+            if obras.len() > 105 {
+                write!(c, "<li><p class=\"sub\">Y {} más, en la lista de la provincia.</p></li>", miles((obras.len() - 105) as u64)).unwrap();
+            }
+            c.push_str("</ul></details>");
+        }
+        write!(c, "<a class=\"boton\" href=\"../../provincias/{}/obras/\">Ver todas las obras de la provincia de {}</a>{}</div>", ruta_de(&m.provincia), esc(&nombre_propio(&m.provincia)), fuente(&[F_OBRAS])).unwrap();
     }
 
     // Obras paralizadas ubicadas en su distrito, las ejecute quien las ejecute.
@@ -1972,63 +2144,169 @@ fn pagina_municipalidades(r: &Region, hoy: &Hoy) -> String {
     )
 }
 
-fn pagina_obras(r: &Region, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy) -> String {
+fn pagina_obras(r: &Region, provincias: &[Provincia], por_provincia: &[Vec<&Obra>], por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy) -> String {
     let (nombre, obras) = (r.depto.nombre, &r.obras.lista);
     let n = MAX_OBRAS.min(obras.len());
     let lugares = lugares_de(r);
+    let total = miles(obras.len() as u64);
     let mut c = format!("<h1>Obras de {nombre}</h1>");
     write!(
         c,
-        "<p>{nombre} tiene {} obras con presupuesto en {ANIO}. Estas son las {n} de mayor costo.</p>\
-<div class=\"busca\"><label for=\"q\">Busca por nombre, distrito o entidad</label><input id=\"q\" type=\"search\" autocomplete=\"off\" placeholder=\"Por ejemplo: hospital\"></div>\
-<p class=\"sub\" id=\"c\" aria-live=\"polite\"></p>",
-        miles(obras.len() as u64)
+        "<p>{nombre} tiene {total} obras con presupuesto en {ANIO}. Aquí puedes buscar entre todas; abajo están las {n} de mayor costo y cada provincia tiene su lista completa.</p>\
+<div class=\"busca\"><label for=\"q\">Busca por nombre, distrito, entidad o código</label><input id=\"q\" type=\"search\" autocomplete=\"off\" placeholder=\"Por ejemplo: hospital\"></div>\
+<p class=\"sub\" id=\"c\" aria-live=\"polite\"></p><div class=\"carta\" hidden><ul id=\"res\"></ul></div>"
     )
     .unwrap();
-    let cuenta = |clave: &str| obras.iter().take(n).filter(|o| senales(o, hoy).iter().any(|s| s.0 == clave)).count();
-    let filas: Vec<String> = [
-        ("alerta-paralizada", "Están paralizadas", "según la Contraloría"),
-        ("alerta-costo", "Su costo se duplicó o más", "desde que se aprobaron"),
-        ("alerta-plazo", "Ya pasó su fecha de fin", "y la obra no está terminada"),
-        ("alerta-arbitraje", "Tienen arbitrajes", "disputas con contratistas que subieron el costo"),
-    ]
-    .iter()
-    .filter_map(|(clave, que, nota)| {
-        let k = cuenta(clave);
-        (k > 0).then(|| format!("<li><button class=\"todo fil\" data-f=\"{clave}\"><div class=\"t\"><b>{que}</b><span class=\"n dato\">{k}</span></div><p class=\"sub\">{nota}. Toca para verlas.</p></button></li>"))
-    })
-    .collect();
-    if !filas.is_empty() {
+    let todas: Vec<&Obra> = obras.iter().collect();
+    c.push_str(&alertas_obras(&todas, &format!("De sus {total} obras con presupuesto."), hoy));
+    // Lista de provincias con cuántas obras tiene cada una.
+    let mut filas: Vec<(usize, String)> = Vec::new();
+    for (p, suyas) in provincias.iter().zip(por_provincia) {
+        if suyas.is_empty() {
+            continue;
+        }
+        let costo: f64 = suyas.iter().map(|o| o.costo).sum();
+        filas.push((
+            suyas.len(),
+            format!(
+                "<li><a class=\"todo\" href=\"../provincias/{}/obras/\"><div class=\"t\"><b>{}</b><span class=\"n\">{}</span></div><p class=\"sub\">Cuestan {} en total</p></a></li>",
+                p.ruta,
+                esc(&p.nombre),
+                plural(suyas.len(), "obra", "obras"),
+                soles(costo)
+            ),
+        ));
+    }
+    if filas.len() > 1 {
+        filas.sort_by(|a, b| b.0.cmp(&a.0));
         write!(
             c,
-            "<div class=\"carta\" id=\"alertas\"><h2>Obras para preguntar</h2><p class=\"sub\">De las {n} obras más grandes. No son acusaciones: un costo puede subir porque la obra creció y un plazo puede vencer por lluvias. Pero son las primeras por las que vale la pena preguntar.</p><ul>{}</ul>\
-<p><button class=\"boton fil\" data-f=\"\" style=\"width:100%;border:0;font:inherit;font-weight:650;color:var(--verde);cursor:pointer\">Ver todas las obras</button></p>{}</div>",
-            filas.join(""),
+            "<div class=\"carta\" id=\"provincias\"><h2>Obras por provincia</h2><p class=\"sub\">Toca una provincia para ver todas sus obras.</p><ul>{}</ul>{}</div>",
+            filas.into_iter().map(|f| f.1).collect::<String>(),
             fuente(&[F_OBRAS])
         )
         .unwrap();
     }
-    let todas: Vec<&Paralizada> = hoy.paralizadas.de(r.depto.mef).iter().collect();
-    c.push_str(&bloque_paralizadas(&todas, nombre, &lugares, hoy));
-    c.push_str("<div class=\"carta\"><h2>Las obras más grandes</h2><ul>");
+    let paralizadas: Vec<&Paralizada> = hoy.paralizadas.de(r.depto.mef).iter().collect();
+    c.push_str(&bloque_paralizadas(&paralizadas, nombre, &lugares, hoy));
+    c.push_str("<div class=\"carta\" id=\"top\"><h2>Las obras más grandes</h2><ul>");
     for o in obras.iter().take(n) {
-        c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, true));
+        c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, false));
     }
-    write!(
-        c,
-        "</ul>{}</div><p class=\"sub\">En total, el Estado registra {} inversiones activas en {nombre}, incluidas las que este año no tienen presupuesto.</p>",
-        fuente(&[F_OBRAS]),
-        miles(r.obras.registradas as u64)
-    )
-    .unwrap();
+    write!(c, "</ul>{}</div>", fuente(&[F_OBRAS])).unwrap();
+    // Las que no dicen en qué provincia están no entran en ninguna lista de provincia.
+    let ubicadas: HashSet<&str> = por_provincia.iter().flatten().map(|o| o.codigo.as_str()).collect();
+    let sueltas: Vec<&Obra> = obras.iter().filter(|o| !ubicadas.contains(o.codigo.as_str())).collect();
+    if !sueltas.is_empty() {
+        write!(
+            c,
+            "<div class=\"carta\" id=\"sin-provincia\"><h2>Sin provincia registrada</h2><p class=\"sub\">{} no dice en qué provincia está, o dice una que no aparece en el presupuesto de las municipalidades.</p><ul>",
+            if sueltas.len() == 1 { "Esta obra".to_string() } else { format!("Estas {} obras: el registro", sueltas.len()) }
+        )
+        .unwrap();
+        for o in &sueltas {
+            c.push_str(&fila_obra(o, &lugares, hoy));
+        }
+        write!(c, "</ul>{}</div>", fuente(&[F_OBRAS])).unwrap();
+    }
+    write!(c, "<p class=\"sub\">En total, el Estado registra {} inversiones activas en {nombre}, incluidas las que este año no tienen presupuesto.</p>", miles(r.obras.registradas as u64)).unwrap();
     armar(
         Pagina {
             titulo: &format!("Obras públicas de {nombre} {ANIO}: costo, pagos y avance"),
-            descripcion: &format!("Las obras públicas más grandes de {nombre}: cuánto cuestan, cuánto se ha pagado y cuánto han avanzado."),
+            descripcion: &format!("Las {total} obras públicas con presupuesto en {nombre}: cuánto cuestan, cuánto se ha pagado y cuánto han avanzado. Busca la de tu distrito."),
             raiz: "../../",
             tabs: Some((Tab::Obras, "../")),
             cuerpo: &c,
+            guion: &format!("const TX={};{OBRAS_JS}", textos_obras_js()),
+        },
+        hoy,
+    )
+}
+
+/// Textos que usa el buscador de obras de la región (static/obras.js).
+fn textos_obras_js() -> String {
+    let t = [
+        ("cargando", "Cargando las obras…"),
+        ("error", "No se pudieron cargar las obras. Revisa tu conexión y vuelve a intentar."),
+        ("una", "1 obra coincide."),
+        ("varias", "# obras coinciden."),
+        ("muestra", "Se muestran las primeras 100: escribe más para afinar."),
+        ("nada", "Nada coincide con esa búsqueda. Prueba con otra palabra."),
+        ("cuesta", "Cuesta"),
+        ("pagado", "Pagado"),
+        ("avance", "Avance de obra"),
+        ("ficha", "Ficha oficial"),
+        ("ver", "Ver en su provincia"),
+        ("numeros", "es-PE"),
+    ];
+    format!("{{{}}}", t.iter().map(|(k, v)| format!("{k}:\"{}\"", v.replace('"', "\\\""))).collect::<Vec<_>>().join(","))
+}
+
+/// Cuántas tarjetas completas lleva la lista de obras de una provincia; el resto va en filas cortas.
+const TARJETAS_PROVINCIA: usize = 20;
+
+/// Todas las obras con presupuesto de una provincia.
+fn pagina_obras_provincia(p: &Provincia, r: &Region, obras: &[&Obra], por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy) -> String {
+    let (region, nombre) = (r.depto.nombre, esc(&p.nombre));
+    let lugares = lugares_de(r);
+    let total = miles(obras.len() as u64);
+    let mut c = format!(
+        "<p class=\"sub\" style=\"margin-top:1rem\"><a href=\"../../../\">{region}</a> · <a href=\"../\">Provincia de {nombre}</a></p><h1 style=\"margin-top:.3rem\">Obras de la provincia de {nombre}</h1>\
+<p>{} con presupuesto en {ANIO}, de la de mayor costo a la de menor. Incluye las que hacen el Gobierno Regional, los ministerios y las municipalidades.</p>\
+<div class=\"busca\"><label for=\"q\">Busca por nombre, distrito, entidad o código</label><input id=\"q\" type=\"search\" autocomplete=\"off\" placeholder=\"Por ejemplo: colegio\"></div>\
+<p class=\"sub\" id=\"c\" aria-live=\"polite\"></p>",
+        if obras.len() == 1 { "Tiene 1 obra".to_string() } else { format!("Tiene {total} obras") }
+    );
+    c.push_str(&alertas_obras(obras, &format!("De sus {total} obras con presupuesto."), hoy));
+    let clave = crate::autoridades::clave;
+    let paralizadas: Vec<&Paralizada> = hoy.paralizadas.de(r.depto.mef).iter().filter(|o| clave(&o.provincia) == clave(&p.nombre)).collect();
+    c.push_str(&bloque_paralizadas(&paralizadas, &format!("la provincia de {}", p.nombre), &lugares, hoy));
+    let n = TARJETAS_PROVINCIA.min(obras.len());
+    c.push_str("<div class=\"carta\"><h2>Las obras más grandes</h2><ul>");
+    for o in &obras[..n] {
+        c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, true));
+    }
+    c.push_str("</ul>");
+    if obras.len() > n {
+        write!(c, "</div><div class=\"carta\" id=\"demas\"><h2>Las otras {}</h2><ul>", miles((obras.len() - n) as u64)).unwrap();
+        for o in &obras[n..] {
+            c.push_str(&fila_obra(o, &lugares, hoy));
+        }
+        c.push_str("</ul>");
+    }
+    write!(c, "{}</div>", fuente(&[F_OBRAS])).unwrap();
+    armar(
+        Pagina {
+            titulo: &format!("Obras públicas de la provincia de {}, {region} {ANIO}", p.nombre),
+            descripcion: &format!("Las {total} obras públicas con presupuesto en la provincia de {} ({region}): cuánto cuestan, cuánto se ha pagado y cuánto han avanzado.", p.nombre),
+            raiz: "../../../../",
+            tabs: Some((Tab::Obras, "../../../")),
+            cuerpo: &c,
             guion: &format!("{FILTRO}for(const b of document.querySelectorAll('.fil'))b.onclick=()=>{{q.value=b.dataset.f;q.oninput();q.scrollIntoView()}}"),
+        },
+        hoy,
+    )
+}
+
+/// Obras que abarcan varios departamentos: no son de ninguna región.
+fn pagina_varias(varias: &Obras, por_obra: &HashMap<&str, Vec<&Contrato>>, hoy: &Hoy) -> String {
+    let lugares = palabras_de_lugar(["PERU"].into_iter());
+    let mut c = format!(
+        "<h1>Obras en varias regiones</h1><p>Estas {} obras no están en una sola región: el Estado las registra como de varios departamentos. Suelen ser carreteras, redes o programas nacionales.</p><div class=\"carta\"><ul>",
+        varias.lista.len()
+    );
+    for o in &varias.lista {
+        c.push_str(&tarjeta_obra(o, &lugares, por_obra, hoy, false));
+    }
+    write!(c, "</ul>{}</div>", fuente(&[F_OBRAS])).unwrap();
+    armar(
+        Pagina {
+            titulo: &format!("Obras públicas en varias regiones del Perú {ANIO}"),
+            descripcion: "Las obras públicas que abarcan varios departamentos: cuánto cuestan, cuánto se ha pagado y cuánto han avanzado.",
+            raiz: "../",
+            tabs: None,
+            cuerpo: &c,
+            guion: "",
         },
         hoy,
     )
