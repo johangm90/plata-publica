@@ -1,3 +1,5 @@
+#[macro_use]
+mod lengua;
 mod autoridades;
 mod consorcios;
 mod contratos;
@@ -18,7 +20,9 @@ use std::{env, fs, path::Path, time::Instant};
 
 const AYUDA: &str = "Uso:
   plata bajar     descarga los datos del año del MEF y del OECE (algo más de 1 GB)
-  plata generar   crea el sitio en dist/ con las 25 regiones";
+  plata generar   crea el sitio en dist/ con las 25 regiones, en cada lengua lista
+  plata textos qu pone al día textos/qu.txt, los textos que hay que traducir al quechua
+                  (lenguas: qu quechua, ay aimara)";
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -33,6 +37,16 @@ fn main() -> Result<()> {
             let hoy = texto::hoy_en_lima();
             let anio: u16 = fs::read_to_string(crudo.join("anio.txt")).ok().and_then(|a| a.trim().parse().ok()).unwrap_or(hoy[..4].parse()?);
             control::bajar(crudo, anio, &hoy, &fetch::agente())
+        }
+        Some("textos") => {
+            let codigo = args.get(1).map(String::as_str).unwrap_or("");
+            let l = lengua::por_codigo(codigo).filter(|l| l.codigo != "es").context("di qué lengua: plata textos qu (o ay)")?;
+            fs::create_dir_all("textos")?;
+            let ruta = Path::new("textos").join(format!("{codigo}.txt"));
+            let fuentes = lengua::fuentes();
+            let (hechos, total) = lengua::actualizar(&ruta, l, &fuentes.iter().map(String::as_str).collect::<Vec<_>>())?;
+            println!("{}: {hechos} de {total} textos traducidos. Para publicarse necesita {:.0}%.", ruta.display(), lengua::MINIMO * 100.0);
+            Ok(())
         }
         Some("generar") => {
             let inicio = Instant::now();
@@ -90,7 +104,11 @@ fn main() -> Result<()> {
             println!("{} informes de control de la Contraloría", texto::miles(control.total as u64));
             // Las que abarcan varios departamentos no son de ninguna región.
             let varias = obras.remove("-MUL.DEP-").unwrap_or_default();
-            sitio::generar(&pais.total, &regiones, &varias,&consorcios, &autoridades, &paralizadas, &sancionados, &control, &directorio.proveedores, &anterior, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))
+            for (l, textos) in lengua::elegir(Path::new("textos"))? {
+                lengua::fijar(l, textos);
+                sitio::generar(&pais.total, &regiones, &varias, &consorcios, &autoridades, &paralizadas, &sancionados, &control, &directorio.proveedores, &anterior, fecha.trim(), fecha_contratos.trim(), Path::new("dist"))?;
+            }
+            Ok(())
         }
         _ => {
             println!("{AYUDA}");

@@ -1,5 +1,6 @@
 //! Todo lo que convierte datos del Estado en palabras y cifras legibles.
 
+use crate::lengua::{t, tx};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -26,16 +27,16 @@ pub fn soles(v: f64) -> String {
     let a = v.abs();
     let signo = if v < 0.0 { "−" } else { "" };
     if a >= 99_500_000.0 {
-        format!("{signo}S/ {} millones", miles((a / 1e6).round() as u64))
+        format!("{signo}S/ {} {}", miles((a / 1e6).round() as u64), t("millones"))
     } else if a >= 1_000_000.0 {
         let m = format!("{:.1}", a / 1e6);
         if m == "1.0" {
-            format!("{signo}S/ 1 millón")
+            format!("{signo}S/ 1 {}", t("millón"))
         } else {
-            format!("{signo}S/ {} millones", m.trim_end_matches(".0"))
+            format!("{signo}S/ {} {}", m.trim_end_matches(".0"), t("millones"))
         }
     } else if a >= 1_000.0 {
-        format!("{signo}S/ {} mil", (a / 1e3).round() as u64)
+        format!("{signo}S/ {} {}", (a / 1e3).round() as u64, t("mil"))
     } else {
         format!("{signo}S/ {}", a.round() as u64)
     }
@@ -200,7 +201,7 @@ pub fn municipalidad(nombre: &str) -> String {
     if let Some(r) = n.strip_prefix("MUNICIPALIDAD DISTRITAL DE ") {
         nombre_propio(r)
     } else if let Some(r) = n.strip_prefix("MUNICIPALIDAD PROVINCIAL DE ") {
-        format!("{} (provincial)", nombre_propio(r))
+        tf!("{nombre} (provincial)", nombre = nombre_propio(r))
     } else {
         titulo(n)
     }
@@ -210,31 +211,31 @@ pub fn municipalidad(nombre: &str) -> String {
 pub fn funcion(nombre: &str) -> (&'static str, String) {
     let clave = sin_tildes(nombre).to_uppercase();
     let (icono, amigable) = match clave.as_str() {
-        "EDUCACION" => ("book-open", "Educación"),
-        "SALUD" => ("hospital", "Salud"),
-        "TRANSPORTE" => ("route", "Pistas, carreteras y transporte"),
-        "PLANEAMIENTO, GESTION Y RESERVA DE CONTINGENCIA" => ("landmark", "Administración del Estado"),
-        "PREVISION SOCIAL" => ("hand-coins", "Pensiones"),
-        "ORDEN PUBLICO Y SEGURIDAD" => ("shield", "Seguridad y policía"),
-        "AGROPECUARIA" => ("wheat", "Agricultura y riego"),
-        "JUSTICIA" => ("scale", "Justicia"),
-        "CULTURA Y DEPORTE" => ("trophy", "Cultura y deporte"),
-        "AMBIENTE" => ("recycle", "Limpieza pública y ambiente"),
-        "PROTECCION SOCIAL" => ("hand-heart", "Programas sociales"),
-        "SANEAMIENTO" => ("droplet", "Agua y desagüe"),
-        "VIVIENDA Y DESARROLLO URBANO" => ("house", "Vivienda y desarrollo urbano"),
-        "ENERGIA" => ("zap", "Electricidad y energía"),
-        "DEFENSA Y SEGURIDAD NACIONAL" => ("shield-check", "Defensa"),
-        "DEUDA PUBLICA" => ("credit-card", "Pago de deudas"),
-        "MINERIA" => ("pickaxe", "Minería"),
-        "COMUNICACIONES" => ("wifi", "Internet y comunicaciones"),
-        "TURISMO" => ("compass", "Turismo"),
-        "COMERCIO" => ("shopping-cart", "Comercio"),
-        "TRABAJO" => ("hard-hat", "Trabajo"),
-        "PESCA" => ("fish", "Pesca"),
-        "INDUSTRIA" => ("factory", "Industria"),
-        "RELACIONES EXTERIORES" => ("globe", "Relaciones exteriores"),
-        "LEGISLATIVA" => ("scroll-text", "Congreso"),
+        "EDUCACION" => ("book-open", t("Educación")),
+        "SALUD" => ("hospital", t("Salud")),
+        "TRANSPORTE" => ("route", t("Pistas, carreteras y transporte")),
+        "PLANEAMIENTO, GESTION Y RESERVA DE CONTINGENCIA" => ("landmark", t("Administración del Estado")),
+        "PREVISION SOCIAL" => ("hand-coins", t("Pensiones")),
+        "ORDEN PUBLICO Y SEGURIDAD" => ("shield", t("Seguridad y policía")),
+        "AGROPECUARIA" => ("wheat", t("Agricultura y riego")),
+        "JUSTICIA" => ("scale", t("Justicia")),
+        "CULTURA Y DEPORTE" => ("trophy", t("Cultura y deporte")),
+        "AMBIENTE" => ("recycle", t("Limpieza pública y ambiente")),
+        "PROTECCION SOCIAL" => ("hand-heart", t("Programas sociales")),
+        "SANEAMIENTO" => ("droplet", t("Agua y desagüe")),
+        "VIVIENDA Y DESARROLLO URBANO" => ("house", t("Vivienda y desarrollo urbano")),
+        "ENERGIA" => ("zap", t("Electricidad y energía")),
+        "DEFENSA Y SEGURIDAD NACIONAL" => ("shield-check", t("Defensa")),
+        "DEUDA PUBLICA" => ("credit-card", t("Pago de deudas")),
+        "MINERIA" => ("pickaxe", t("Minería")),
+        "COMUNICACIONES" => ("wifi", t("Internet y comunicaciones")),
+        "TURISMO" => ("compass", t("Turismo")),
+        "COMERCIO" => ("shopping-cart", t("Comercio")),
+        "TRABAJO" => ("hard-hat", t("Trabajo")),
+        "PESCA" => ("fish", t("Pesca")),
+        "INDUSTRIA" => ("factory", t("Industria")),
+        "RELACIONES EXTERIORES" => ("globe", t("Relaciones exteriores")),
+        "LEGISLATIVA" => ("scroll-text", t("Congreso")),
         _ => return ("circle-dot", titulo(nombre)),
     };
     (icono, amigable.to_string())
@@ -243,14 +244,14 @@ pub fn funcion(nombre: &str) -> (&'static str, String) {
 /// Tipos de gasto (genérica del MEF) en palabras comunes: (ícono, nombre).
 pub fn tipo_de_gasto(nombre: &str) -> (&'static str, String) {
     let (icono, amigable) = match sin_tildes(nombre).to_uppercase().as_str() {
-        "ADQUISICION DE ACTIVOS NO FINANCIEROS" => ("construction", "Obras y equipamiento"),
-        "PERSONAL Y OBLIGACIONES SOCIALES" => ("users", "Sueldos del personal"),
-        "BIENES Y SERVICIOS" => ("shopping-cart", "Compras y servicios"),
-        "PENSIONES Y OTRAS PRESTACIONES SOCIALES" => ("hand-coins", "Pensiones y ayudas sociales"),
-        "SERVICIO DE LA DEUDA PUBLICA" => ("credit-card", "Pago de deudas"),
-        "DONACIONES Y TRANSFERENCIAS" => ("arrow-left-right", "Transferencias a otras entidades"),
-        "ADQUISICION DE ACTIVOS FINANCIEROS" => ("piggy-bank", "Inversiones financieras"),
-        "OTROS GASTOS" => ("ellipsis", "Otros gastos"),
+        "ADQUISICION DE ACTIVOS NO FINANCIEROS" => ("construction", t("Obras y equipamiento")),
+        "PERSONAL Y OBLIGACIONES SOCIALES" => ("users", t("Sueldos del personal")),
+        "BIENES Y SERVICIOS" => ("shopping-cart", t("Compras y servicios")),
+        "PENSIONES Y OTRAS PRESTACIONES SOCIALES" => ("hand-coins", t("Pensiones y ayudas sociales")),
+        "SERVICIO DE LA DEUDA PUBLICA" => ("credit-card", t("Pago de deudas")),
+        "DONACIONES Y TRANSFERENCIAS" => ("arrow-left-right", t("Transferencias a otras entidades")),
+        "ADQUISICION DE ACTIVOS FINANCIEROS" => ("piggy-bank", t("Inversiones financieras")),
+        "OTROS GASTOS" => ("ellipsis", t("Otros gastos")),
         _ => return ("circle-dot", titulo(nombre)),
     };
     (icono, amigable.to_string())
@@ -259,15 +260,15 @@ pub fn tipo_de_gasto(nombre: &str) -> (&'static str, String) {
 /// Origen de la plata (rubro del MEF) en palabras comunes: (ícono, nombre).
 pub fn fuente_de_plata(nombre: &str) -> (&'static str, String) {
     let (icono, amigable) = match sin_tildes(nombre).to_uppercase().as_str() {
-        "RECURSOS ORDINARIOS" => ("receipt", "Impuestos de todo el país"),
-        "CANON Y SOBRECANON, REGALIAS, RENTA DE ADUANAS Y PARTICIPACIONES" => ("pickaxe", "Canon, regalías y aduanas"),
-        "RECURSOS POR OPERACIONES OFICIALES DE CREDITO" => ("landmark", "Préstamos"),
-        "RECURSOS DIRECTAMENTE RECAUDADOS" => ("store", "Cobros propios (tasas y multas)"),
-        "CONTRIBUCIONES A FONDOS" => ("piggy-bank", "Aportes para pensiones y salud"),
-        "FONDO DE COMPENSACION MUNICIPAL" => ("building-2", "Foncomun (reparto a municipios)"),
-        "FONDO DE COMPENSACION REGIONAL - FONCOR" => ("globe", "Foncor (reparto a regiones)"),
-        "IMPUESTOS MUNICIPALES" => ("house", "Impuestos municipales"),
-        "DONACIONES Y TRANSFERENCIAS" => ("gift", "Donaciones y transferencias"),
+        "RECURSOS ORDINARIOS" => ("receipt", t("Impuestos de todo el país")),
+        "CANON Y SOBRECANON, REGALIAS, RENTA DE ADUANAS Y PARTICIPACIONES" => ("pickaxe", t("Canon, regalías y aduanas")),
+        "RECURSOS POR OPERACIONES OFICIALES DE CREDITO" => ("landmark", t("Préstamos")),
+        "RECURSOS DIRECTAMENTE RECAUDADOS" => ("store", t("Cobros propios (tasas y multas)")),
+        "CONTRIBUCIONES A FONDOS" => ("piggy-bank", t("Aportes para pensiones y salud")),
+        "FONDO DE COMPENSACION MUNICIPAL" => ("building-2", t("Foncomun (reparto a municipios)")),
+        "FONDO DE COMPENSACION REGIONAL - FONCOR" => ("globe", t("Foncor (reparto a regiones)")),
+        "IMPUESTOS MUNICIPALES" => ("house", t("Impuestos municipales")),
+        "DONACIONES Y TRANSFERENCIAS" => ("gift", t("Donaciones y transferencias")),
         _ => return ("circle-dot", titulo(nombre)),
     };
     (icono, amigable.to_string())
@@ -281,7 +282,7 @@ pub fn soles_exactos(v: f64) -> String {
 /// "1.7 millones" o "50,632", para contar personas.
 pub fn personas(n: u64) -> String {
     if n >= 1_000_000 {
-        format!("{:.1} millones", n as f64 / 1e6)
+        format!("{:.1} {}", n as f64 / 1e6, t("millones"))
     } else {
         miles(n)
     }
@@ -290,12 +291,12 @@ pub fn personas(n: u64) -> String {
 /// Monto partido para una ficha pequeña: ("S/ 10,300", "millones").
 pub fn soles_partes(v: f64) -> (String, &'static str) {
     let s = soles(v);
-    for unidad in ["millones", "millón", "mil"] {
+    for unidad in [t("millones"), t("millón"), t("mil")] {
         if let Some(n) = s.strip_suffix(unidad) {
             return (n.trim_end().to_string(), unidad);
         }
     }
-    (s, "soles")
+    (s, t("soles"))
 }
 
 /// Cómo va el gasto comparado con el tiempo del año que ya pasó:
@@ -303,21 +304,31 @@ pub fn soles_partes(v: f64) -> (String, &'static str) {
 pub fn ritmo(gastado_pct: u32, anio_pct: u32) -> (&'static str, &'static str, &'static str) {
     let atraso = anio_pct as i64 - gastado_pct as i64;
     if atraso <= 10 {
-        ("bien", "trending-up", "Va bien")
+        ("bien", "trending-up", t("Va bien"))
     } else if atraso <= 25 {
-        ("reg", "minus", "Va regular")
+        ("reg", "minus", t("Va regular"))
     } else {
-        ("lento", "trending-down", "Va lento")
+        ("lento", "trending-down", t("Va lento"))
     }
 }
 
 const MESES: [&str; 12] = [
-    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
-    "diciembre",
+    tx("enero"),
+    tx("febrero"),
+    tx("marzo"),
+    tx("abril"),
+    tx("mayo"),
+    tx("junio"),
+    tx("julio"),
+    tx("agosto"),
+    tx("septiembre"),
+    tx("octubre"),
+    tx("noviembre"),
+    tx("diciembre"),
 ];
 
 pub fn mes(n: usize) -> &'static str {
-    MESES.get(n.wrapping_sub(1)).copied().unwrap_or("")
+    MESES.get(n.wrapping_sub(1)).map(|m| t(m)).unwrap_or("")
 }
 
 /// Fecha "2026-12-05" partida en (año, mes, día).
@@ -329,7 +340,7 @@ pub fn partes(fecha: &str) -> Option<(i64, usize, i64)> {
 /// "2026-12-05" -> "5 de diciembre de 2026".
 pub fn fecha_larga(fecha: &str) -> String {
     match partes(fecha) {
-        Some((a, m, d)) => format!("{d} de {} de {a}", mes(m)),
+        Some((a, m, d)) => tf!("{dia} de {mes} de {anio}", dia = d, mes = mes(m), anio = a),
         None => fecha.to_string(),
     }
 }
@@ -337,7 +348,7 @@ pub fn fecha_larga(fecha: &str) -> String {
 /// "2036-12-30 00:00:00" -> "diciembre de 2036".
 pub fn mes_y_anio(fecha: &str) -> Option<String> {
     let (a, m, _) = partes(fecha)?;
-    Some(format!("{} de {a}", mes(m)))
+    Some(tf!("{mes} de {anio}", mes = mes(m), anio = a))
 }
 
 fn bisiesto(a: i64) -> bool {

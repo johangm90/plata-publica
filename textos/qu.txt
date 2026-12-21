@@ -1,0 +1,1850 @@
+# Textos de Plata Pública en Runasimi (qu).
+# Cada texto en español («es:») va seguido de su traducción («tr:»). Deja «tr:» vacío si aún no está.
+# Lo que va entre llaves, como {nombre} o {n}, es un dato: déjalo igual, en el lugar que pida la frase.
+# Las marcas como <b>, </b> o <a href="…"> también van igual, alrededor de las palabras que correspondan.
+# Este archivo lo pone al día `plata textos qu`.
+
+es: y
+tr: 
+
+es: Todo lo demás
+tr: 
+
+es: Cómo leer estas cifras
+tr: 
+
+es: Municipalidades
+tr: 
+
+es: Obras
+tr: 
+
+es: Contratos
+tr: 
+
+es: Obras en varias regiones
+tr: 
+
+es: Página no encontrada
+tr: 
+
+es: Esta página no existe.
+tr: 
+
+es: Esta página no existe
+tr: 
+
+es: Puede que la dirección esté mal escrita o que la página haya cambiado de lugar.
+tr: 
+
+es: Ir al mapa de regiones
+tr: 
+
+es: El presupuesto público del Perú en simple, región por región, con datos oficiales.
+tr: 
+
+es: Inicio
+tr: 
+
+es: Buscar
+tr: 
+
+es: Cómo leer estas cifras y de dónde salen
+tr: 
+
+es: Secciones de la región
+tr: 
+
+es: Resumen
+tr: 
+
+es: Municipios
+tr: 
+
+es: Este año va más rápido.
+tr: 
+
+es: Este año va más lento.
+tr: 
+
+es: Este año va parecido.
+tr: 
+
+es: Tiene
+tr: 
+
+es: Gastó
+tr: 
+
+es: Le falta gastar
+tr: 
+
+es: Alcaldesa
+tr: 
+
+es: Alcalde
+tr: 
+
+es: ¿Quién gobierna?
+tr: 
+
+es: El JNE todavía no publica en sus datos abiertos quién ocupa hoy el gobierno regional. Aparecerá aquí cuando lo haga.
+tr: 
+
+es: Gobernadora regional (Lima Provincias)
+tr: 
+
+es: Gobernador regional (Lima Provincias)
+tr: 
+
+es: Gobernadora regional
+tr: 
+
+es: Gobernador regional
+tr: 
+
+es: Alcaldesa de Lima Metropolitana
+tr: 
+
+es: Alcalde de Lima Metropolitana
+tr: 
+
+es: Vicegobernadora regional
+tr: 
+
+es: Vicegobernador regional
+tr: 
+
+es: Las autoridades elegidas para el periodo siguiente aparecerán aquí cuando el JNE las publique.
+tr: 
+
+es: Avance de la obra
+tr: 
+
+es: Obras paralizadas
+tr: 
+
+es: obra paralizada
+tr: 
+
+es: obras paralizadas
+tr: 
+
+es: Paralizada
+tr: 
+
+es: Plazo vencido
+tr: 
+
+es: Arbitraje
+tr: 
+
+es: Están paralizadas
+tr: 
+
+es: según la Contraloría. Toca para verlas.
+tr: 
+
+es: Su costo se duplicó o más
+tr: 
+
+es: desde que se aprobaron. Toca para verlas.
+tr: 
+
+es: Ya pasó su fecha de fin
+tr: 
+
+es: y la obra no está terminada. Toca para verlas.
+tr: 
+
+es: Tienen arbitrajes
+tr: 
+
+es: disputas con contratistas que subieron el costo. Toca para verlas.
+tr: 
+
+es: Obras para preguntar
+tr: 
+
+es: No son acusaciones: un costo puede subir porque la obra creció y un plazo puede vencer por lluvias. Pero son las primeras por las que vale la pena preguntar.
+tr: 
+
+es: Ver todas las obras
+tr: 
+
+es: Plata pagada
+tr: 
+
+es: Según lo que declara la entidad
+tr: 
+
+es: contrato firmado
+tr: 
+
+es: contratos firmados
+tr: 
+
+es: Gasto de cada mes
+tr: 
+
+es: Ver la cifra de cada mes
+tr: 
+
+es: Mapa del Perú por regiones
+tr: 
+
+es: Toca una región para entrar. Para las pequeñas, acerca el mapa con dos dedos o con el botón +.
+tr: 
+
+es: Ver la lista, de mejor a peor
+tr: 
+
+es: Fuente:
+tr: 
+
+es: INEI, cuadro oficial
+tr: 
+
+es: Toca una región para ver todos sus resultados.
+tr: 
+
+es: Ver la obra
+tr: 
+
+es: Sus provincias
+tr: 
+
+es: El número es cuánto gastaron, de cada S/ 100, las municipalidades de cada provincia. Toca una provincia para entrar. Puedes acercar el mapa con dos dedos o con el botón +.
+tr: 
+
+es: municipalidad
+tr: 
+
+es: municipalidades
+tr: 
+
+es: Sus distritos
+tr: 
+
+es: El número es cuánto gastó, de cada S/ 100, la municipalidad de cada distrito. Toca un distrito para entrar. Para los pequeños, acerca el mapa con dos dedos o con el botón +.
+tr: 
+
+es: Sus obras
+tr: 
+
+es: obra
+tr: 
+
+es: obras
+tr: 
+
+es: Sus municipalidades
+tr: 
+
+es: Pobreza
+tr: 
+
+es: Anemia
+tr: 
+
+es: Desnutrición
+tr: 
+
+es: Agua
+tr: 
+
+es: Luz
+tr: 
+
+es: Internet
+tr: 
+
+es: Leer y escribir
+tr: 
+
+es: Qué mostrar en el mapa
+tr: 
+
+es: Gasto
+tr: 
+
+es: Cuánto gastó cada región
+tr: 
+
+es: El número es cuánto gastó de cada S/ 100 que tiene este año. Lima se cuenta sin los ministerios.
+tr: 
+
+es: ¿Cómo se gasta la plata de tu región?
+tr: 
+
+es: Busca un distrito, una obra o una empresa
+tr: 
+
+es: Busca tu distrito, una obra o una empresa
+tr: 
+
+es: (sin ministerios)
+tr: 
+
+es: obra que abarca varias regiones
+tr: 
+
+es: obras que abarcan varias regiones
+tr: 
+
+es: Qué significa cada palabra, qué no dicen los datos y de dónde sale cada uno.
+tr: 
+
+es: Presupuesto
+tr: 
+
+es: La plata disponible para el año: lo aprobado al inicio más lo que se añadió después. Cambia durante el año. El MEF lo llama PIM.
+tr: 
+
+es: Gastado
+tr: 
+
+es: Lo que ya se recibió y debe pagarse: obras avanzadas, compras entregadas, sueldos del mes. El MEF lo llama devengado.
+tr: 
+
+es: S/ 80 de cada S/ 100
+tr: 
+
+es: Es el porcentaje gastado dicho en soles: de cada S/ 100 que la entidad tiene este año, ya gastó S/ 80.
+tr: 
+
+es: Va bien, va regular, va lento
+tr: 
+
+es: Por persona
+tr: 
+
+es: El presupuesto dividido entre los habitantes que el INEI calcula para este año. Sirve para comparar lugares de distinto tamaño.
+tr: 
+
+es: Obra: pagado y avance
+tr: 
+
+es: «Pagado» es cuánta plata del costo total ya se gastó. «Avance» es cuánto de la obra está hecho, según lo registra la propia entidad. Si se pagó mucho y se avanzó poco, vale la pena preguntar.
+tr: 
+
+es: Cuatro señales: la Contraloría la registra como paralizada, el costo se duplicó o más desde que se aprobó, ya pasó la fecha prevista de fin y no está terminada, o el costo incluye arbitrajes con contratistas. Las tres últimas salen de los datos del MEF y no prueban nada malo por sí solas.
+tr: 
+
+es: Sin concurso
+tr: 
+
+es: Contratación directa: la entidad elige al proveedor sin competencia. La ley la permite en casos como emergencias o cuando hay un único proveedor. Se marca cuando pasa de S/ 20 de cada S/ 100 contratados.
+tr: 
+
+es: Un proveedor concentra
+tr: 
+
+es: Un solo proveedor recibió la mitad o más de lo que la entidad contrató en el año. A veces es solo una obra grande.
+tr: 
+
+es: Penalidad
+tr: 
+
+es: Descuento que la entidad le aplica al contratista por entregar tarde (mora) o por otro incumplimiento previsto en el contrato.
+tr: 
+
+es: Proveedor inhabilitado
+tr: 
+
+es: El Tribunal de Contrataciones le prohibió contratar con el Estado por un tiempo o para siempre. Casi siempre la sanción llega después de la firma: el contrato sigue siendo válido, pero conviene saber con quién se contrató.
+tr: 
+
+es: Contrato
+tr: 
+
+es: Un acuerdo firmado este año entre una entidad pública y una empresa o persona. Se muestra quién lo ganó, por cuánto y con qué tipo de concurso.
+tr: 
+
+es: Consorcio
+tr: 
+
+es: Varias empresas que se juntan para ganar un contrato. Aquí se puede ver cuáles son.
+tr: 
+
+es: Las palabras
+tr: 
+
+es: Gastar rápido no es gastar bien
+tr: 
+
+es: El ritmo de gasto es una guía, no una nota. Una entidad puede gastar todo y gastar mal, o ir lento por una buena razón.
+tr: 
+
+es: No todo es del gobierno regional
+tr: 
+
+es: Las cifras de una región suman lo que gastan dentro de ella los ministerios, el gobierno regional y las municipalidades. Cada página lo separa en «¿Quién maneja la plata?».
+tr: 
+
+es: Lima se cuenta distinto
+tr: 
+
+es: Los ministerios registran en Lima gasto que es de todo el país. Por eso, al comparar regiones, Lima va sin los ministerios.
+tr: 
+
+es: Los resultados llegan con retraso
+tr: 
+
+es: La pobreza, la anemia o el acceso al agua salen de encuestas del INEI de uno o dos años atrás. Ponerlos junto al presupuesto de hoy ayuda a hacer preguntas, pero no prueba que una cosa cause la otra.
+tr: 
+
+es: Algunos datos son poco precisos
+tr: 
+
+es: En regiones pequeñas las encuestas tienen pocos casos. Cuando el INEI lo advierte, la página lo dice.
+tr: 
+
+es: Lo que las cifras no dicen
+tr: 
+
+es: Presupuesto y gasto
+tr: 
+
+es: Se actualiza cada noche. Costo, pagos y avance de cada inversión.
+tr: 
+
+es: Integrantes de consorcios
+tr: 
+
+es: Se actualiza cada noche.
+tr: 
+
+es: Gobernadores y alcaldes
+tr: 
+
+es: Cada noche se busca el archivo más reciente del JNE.
+tr: 
+
+es: Informe trimestral de la Contraloría.
+tr: 
+
+es: Proveedores inhabilitados
+tr: 
+
+es: Listado semanal del OECE.
+tr: 
+
+es: Penalidades a contratistas
+tr: 
+
+es: Las que cada entidad registró en el sistema de contrataciones; el OECE renueva el archivo cada semana.
+tr: 
+
+es: Año pasado
+tr: 
+
+es: Población
+tr: 
+
+es: Proyección del INEI para cada distrito.
+tr: 
+
+es: Informe anual del INEI; sale cada mayo con el dato del año anterior.
+tr: 
+
+es: Anemia, agua, luz y otros
+tr: 
+
+es: Series anuales del INEI por departamento: anemia, desnutrición, agua, luz, internet y analfabetismo.
+tr: 
+
+es: De dónde sale cada dato
+tr: 
+
+es: Todo viene de fuentes oficiales y públicas. Cada bloque del sitio enlaza a la suya.
+tr: 
+
+es: Quién hace este sitio
+tr: 
+
+es: Es un proyecto ciudadano independiente. No pertenece al Estado ni a ningún partido, y no recibe plata de ninguno.
+tr: 
+
+es: No pide registro ni usa cookies. El programa que arma el sitio es abierto: cualquiera puede revisarlo, copiarlo o avisar de un error.
+tr: 
+
+es: Ver el código o avisar de un error
+tr: 
+
+es: Lo que no dicen
+tr: 
+
+es: De dónde salen
+tr: 
+
+es: Quién lo hace
+tr: 
+
+es: Qué significan presupuesto, gastado y avance, qué no dicen los datos y de qué fuente oficial sale cada uno.
+tr: 
+
+es: Hoy es el último día del año.
+tr: 
+
+es: Queda 1 día para que termine el año.
+tr: 
+
+es: Compartir por WhatsApp
+tr: 
+
+es: Busca tu municipalidad
+tr: 
+
+es: Cuánto tiene y cuánto gastó tu distrito
+tr: 
+
+es: Mira las obras
+tr: 
+
+es: Cuánto cuestan y cuánto han avanzado
+tr: 
+
+es: ¿Quién maneja la plata?
+tr: 
+
+es: Otros gobiernos regionales
+tr: 
+
+es: Ministerios y entidades nacionales
+tr: 
+
+es: ¿En qué se gasta?
+tr: 
+
+es: ¿Sueldos, compras u obras?
+tr: 
+
+es: Cómo se reparte el presupuesto según el tipo de gasto.
+tr: 
+
+es: ¿De dónde viene la plata?
+tr: 
+
+es: El origen de cada S/ 100 del presupuesto.
+tr: 
+
+es: el gobierno regional y sus dependencias
+tr: 
+
+es: ¿Cuánto se gastó cada mes?
+tr: 
+
+es: Las municipalidades que menos han gastado
+tr: 
+
+es: Las obras con más plata este año
+tr: 
+
+es: Las empresas que más contrataron
+tr: 
+
+es: Quién gobierna
+tr: 
+
+es: Quién la maneja
+tr: 
+
+es: En qué se gasta
+tr: 
+
+es: Resultados
+tr: 
+
+es: Sueldos u obras
+tr: 
+
+es: De dónde viene
+tr: 
+
+es: Contraloría
+tr: 
+
+es: Mes a mes
+tr: 
+
+es: Municipios lentos
+tr: 
+
+es: Empresas
+tr: 
+
+es: penalidad
+tr: 
+
+es: penalidades
+tr: 
+
+es: contratista
+tr: 
+
+es: contratistas
+tr: 
+
+es: Ficha oficial del proveedor
+tr: 
+
+es: Por atraso.
+tr: 
+
+es: Firma dentro de la inhabilitación
+tr: 
+
+es: contrato
+tr: 
+
+es: contratos
+tr: 
+
+es: Inhabilitado después de firmar
+tr: 
+
+es: presentar documentos falsos o adulterados
+tr: 
+
+es: presentar información inexacta
+tr: 
+
+es: contratar con el Estado estando impedido
+tr: 
+
+es: ocasionar que la entidad resuelva el contrato
+tr: 
+
+es: no firmar el contrato que ganó
+tr: 
+
+es: Alcaldesa provincial
+tr: 
+
+es: Alcaldesa distrital
+tr: 
+
+es: Alcalde provincial
+tr: 
+
+es: Alcalde distrital
+tr: 
+
+es: El archivo del JNE no trae a quien ocupa hoy la alcaldía. Aparecerá aquí cuando lo publique.
+tr: 
+
+es: De cada S/ 100 de su presupuesto, cuánto va a cada cosa.
+tr: 
+
+es: El origen de cada S/ 100 de su presupuesto.
+tr: 
+
+es: 1 está paralizada
+tr: 
+
+es: {n} están paralizadas
+tr: 
+
+es: 1 duplicó su costo
+tr: 
+
+es: {n} duplicaron su costo
+tr: 
+
+es: 1 tiene el plazo vencido
+tr: 
+
+es: {n} tienen el plazo vencido
+tr: 
+
+es: 1 tiene arbitrajes
+tr: 
+
+es: {n} tienen arbitrajes
+tr: 
+
+es: Primero van las cinco de mayor costo.
+tr: 
+
+es: Ver 100 obras más
+tr: 
+
+es: esta municipalidad
+tr: 
+
+es: A quién le contrató
+tr: 
+
+es: proveedor
+tr: 
+
+es: proveedores
+tr: 
+
+es: Mucho sin concurso
+tr: 
+
+es: Ver sus contratos más grandes
+tr: 
+
+es: registró
+tr: 
+
+es: Frente a otras
+tr: 
+
+es: Paralizadas
+tr: 
+
+es: Inhabilitados
+tr: 
+
+es: Penalidades
+tr: 
+
+es: Busca tu distrito o provincia
+tr: 
+
+es: Escribe un nombre
+tr: 
+
+es: Lima Metropolitana y Lima Provincias
+tr: 
+
+es: Las de Lima Metropolitana son las de la provincia de Lima.
+tr: 
+
+es: Busca por nombre, distrito, entidad o código
+tr: 
+
+es: Por ejemplo: hospital
+tr: 
+
+es: Obras por provincia
+tr: 
+
+es: Toca una provincia para ver todas sus obras.
+tr: 
+
+es: Las obras más grandes
+tr: 
+
+es: Sin provincia registrada
+tr: 
+
+es: Esta obra no dice en qué provincia está, o dice una que no aparece en el presupuesto de las municipalidades.
+tr: 
+
+es: Cargando las obras…
+tr: 
+
+es: No se pudieron cargar las obras. Revisa tu conexión y vuelve a intentar.
+tr: 
+
+es: 1 obra coincide.
+tr: 
+
+es: # obras coinciden.
+tr: 
+
+es: Se muestran las primeras 100: escribe más para afinar.
+tr: 
+
+es: Nada coincide con esa búsqueda. Prueba con otra palabra.
+tr: 
+
+es: Cuesta
+tr: 
+
+es: Pagado
+tr: 
+
+es: Avance de obra
+tr: 
+
+es: Ficha oficial
+tr: 
+
+es: Por ejemplo: colegio
+tr: 
+
+es: Las obras públicas que abarcan varios departamentos: cuánto cuestan, cuánto se ha pagado y cuánto han avanzado.
+tr: 
+
+es: Lima Metropolitana
+tr: 
+
+es: Lima Provincias
+tr: 
+
+es: Mejor que el Perú
+tr: 
+
+es: Peor que el Perú
+tr: 
+
+es: Como el Perú
+tr: 
+
+es: El INEI advierte que este dato es poco preciso.
+tr: 
+
+es: Informe oficial del INEI (PDF, cuadro III.1)
+tr: 
+
+es: Cuadro oficial del INEI (Excel)
+tr: 
+
+es: ¿Y qué resultados se ven?
+tr: 
+
+es: Aviso de un riesgo (orientación de oficio)
+tr: 
+
+es: Revisión de un hecho ya ocurrido (acción de oficio)
+tr: 
+
+es: Visita de control
+tr: 
+
+es: Control mientras se ejecuta (concurrente)
+tr: 
+
+es: Auditoría de sus cuentas
+tr: 
+
+es: Auditoría de cumplimiento
+tr: 
+
+es: Control específico por presunta irregularidad
+tr: 
+
+es: penal
+tr: 
+
+es: civil
+tr: 
+
+es: administrativa
+tr: 
+
+es: Lo que revisó la Contraloría
+tr: 
+
+es: informe
+tr: 
+
+es: informes
+tr: 
+
+es: En ninguno señaló presunta responsabilidad de funcionarios. La mayoría de informes son avisos de riesgos para que la entidad corrija a tiempo.
+tr: 
+
+es: 1 informe con presunta responsabilidad
+tr: 
+
+es: ese informe
+tr: 
+
+es: esos informes
+tr: 
+
+es: funcionario
+tr: 
+
+es: funcionarios
+tr: 
+
+es: , de tipo penal (posible delito)
+tr: 
+
+es: ; en 1 de ellos, de tipo penal (posible delito)
+tr: 
+
+es: Resumen oficial (PDF)
+tr: 
+
+es: En su provincia
+tr: 
+
+es: Entre municipios parecidos
+tr: 
+
+es: Un presupuesto alto por persona puede venir de transferencias o de una obra grande
+tr: 
+
+es: esta tiene más
+tr: 
+
+es: esta tiene algo parecido
+tr: 
+
+es: esta tiene menos
+tr: 
+
+es: Presupuesto por persona
+tr: 
+
+es: ¿Cómo va frente a otras?
+tr: 
+
+es: En esta página
+tr: 
+
+es: empresa
+tr: 
+
+es: empresas
+tr: 
+
+es: entidad
+tr: 
+
+es: entidades
+tr: 
+
+es: Ver más
+tr: 
+
+es: Contratación directa (sin concurso)
+tr: 
+
+es: ¿Cómo se eligió al proveedor?
+tr: 
+
+es: De cada S/ 100 contratados, cuánto se adjudicó por cada vía.
+tr: 
+
+es: Empresas que están en varios consorcios
+tr: 
+
+es: El monto es el total de los contratos de los consorcios donde participa, no la parte que le toca a cada empresa.
+tr: 
+
+es: Más compras sin concurso
+tr: 
+
+es: Entidades con mayor parte de lo contratado este año por contratación directa. La ley la permite en casos como emergencias o proveedor único; cuando pesa mucho, vale la pena preguntar por qué. Solo entidades con al menos 5 contratos y S/ 1 millón.
+tr: 
+
+es: Ficha oficial de la entidad
+tr: 
+
+es: Entidades donde un solo proveedor recibió la mitad o más de lo contratado este año. Puede ser una obra grande que pesa mucho; por eso es una pregunta, no una acusación. Solo entidades con al menos 5 contratos y S/ 1 millón.
+tr: 
+
+es: Las entidades que más contrataron
+tr: 
+
+es: Busca por empresa, entidad o descripción
+tr: 
+
+es: Por ejemplo: municipalidad
+tr: 
+
+es: Ver el proceso oficial
+tr: 
+
+es: Cómo se eligió
+tr: 
+
+es: En varios consorcios
+tr: 
+
+es: Un solo proveedor
+tr: 
+
+es: Entidades
+tr: 
+
+es: Los contratos
+tr: 
+
+es: MEF, Presupuesto y Ejecución de Gasto
+tr: 
+
+es: MEF, Detalle de inversiones (Invierte.pe)
+tr: 
+
+es: INEI, población proyectada 2018-2026
+tr: 
+
+es: OECE, Contrataciones Abiertas
+tr: 
+
+es: OECE, Proveedores y Consorcios
+tr: 
+
+es: JNE, Autoridades vigentes (datos abiertos)
+tr: 
+
+es: Consulta Amigable del MEF
+tr: 
+
+es: Contraloría, informes de obras paralizadas
+tr: 
+
+es: Contornos: peru-geojson
+tr: 
+
+es: INEI, cifras de pobreza 2025
+tr: 
+
+es: INEI, índice temático de estadísticas
+tr: 
+
+es: OECE, contratos con penalidades
+tr: 
+
+es: OECE, proveedores sancionados por el Tribunal de Contrataciones
+tr: 
+
+es: 1 coincide
+tr: 
+
+es: # coinciden
+tr: 
+
+es: Región
+tr: 
+
+es: Provincia
+tr: 
+
+es: Municipalidad
+tr: 
+
+es: Obra
+tr: 
+
+es: Empresa
+tr: 
+
+es: No se pudo cargar el buscador. Revisa tu conexión y vuelve a intentar.
+tr: 
+
+es: Cargando…
+tr: 
+
+es: Se muestran 8 de #. Escribe más para afinar.
+tr: 
+
+es: Nada coincide. Prueba con el nombre del distrito, de la obra o de la empresa.
+tr: 
+
+es: Acercar el mapa
+tr: 
+
+es: Alejar el mapa
+tr: 
+
+es: Ver el mapa completo
+tr: 
+
+es: Gastó menos
+tr: 
+
+es: Gastó más
+tr: 
+
+es: Peor
+tr: 
+
+es: Mejor
+tr: 
+
+es: Contraloría, buscador de informes de control
+tr: 
+
+es: <p class=\"fuente\">Fuente oficial: {fuentes}</p>
+tr: 
+
+es: <b>S/ {p}</b> de cada S/ 100
+tr: 
+
+es: Provincia de {nombre}
+tr: 
+
+es: Datos oficiales del MEF, el OECE, el JNE y el INEI. Los del MEF se tomaron el {fecha}. {sitio} es un proyecto ciudadano independiente: no pertenece al Estado.
+tr: 
+
+es: El año anterior, {antes}, terminó en S/ {cierre} de cada S/ 100.
+tr: 
+
+es: A esta fecha de {antes} iba en S/ {entonces} de cada S/ 100 y terminó ese año en S/ {cierre}.
+tr: 
+
+es: Gastado: {g}%. Año transcurrido: {a}%
+tr: 
+
+es: La raya marca cuánto del año ya pasó: {a}%.
+tr: 
+
+es: Gastó {gastado} de {presupuesto}
+tr: 
+
+es: {monto} por habitante del distrito
+tr: 
+
+es: Llegó con {partido}.
+tr: 
+
+es: En el cargo desde el {fecha}, en reemplazo de la autoridad anterior.
+tr: 
+
+es: Su periodo termina el {fecha}.
+tr: 
+
+es: Los alcaldes están en la <a href=\"municipalidades/\">lista de municipalidades</a>. Archivo del JNE del {fecha}.
+tr: 
+
+es: Costo: {monto}
+tr: 
+
+es: Causa: {causa}
+tr: 
+
+es: Empezó en {anio}
+tr: 
+
+es: Ficha oficial {codigo}
+tr: 
+
+es: {distrito}, provincia de {provincia}
+tr: 
+
+es: La Contraloría registra {obras} en {donde} a {corte}, con un costo de {costo} en total.
+tr: 
+
+es: Causas más frecuentes: {causas}.
+tr: 
+
+es: Ver las otras {n}
+tr: 
+
+es: Informe de la Contraloría a {corte}
+tr: 
+
+es: Causa: {causa}.
+tr: 
+
+es: La Contraloría la registra como obra paralizada a {corte}.
+tr: 
+
+es: Costo x{veces}
+tr: 
+
+es: Se aprobó con un costo de {inicial} y hoy va en {actual}.
+tr: 
+
+es: La obra debía estar terminada en {fecha} y va en {avance}%.
+tr: 
+
+es: Su costo incluye {monto} por arbitrajes: disputas con contratistas que resolvió un árbitro.
+tr: 
+
+es: Cuesta {costo}. Pagado: {pagado}%.
+tr: 
+
+es: Avance de obra: {avance}%.
+tr: 
+
+es: {pagado} de un costo de {costo}
+tr: 
+
+es: Este año: gastó {gastado} de {presupuesto}
+tr: 
+
+es: Según el proyecto, beneficia a {n} personas
+tr: 
+
+es: Todavía no empieza: su inicio está programado para {fecha}
+tr: 
+
+es: Inicio declarado: {anio}, pero la entidad no reporta avance de obra
+tr: 
+
+es: Fin programado: {fecha}
+tr: 
+
+es: {contratos} en {anio} para esta obra
+tr: 
+
+es: y {n} más.
+tr: 
+
+es: El mes de más gasto fue {mes}, con {monto}. {actual} aún no termina.
+tr: 
+
+es: {nombre}: gastó {p}%
+tr: 
+
+es: Gastó menos ({p}%)
+tr: 
+
+es: Gastó más ({p}%)
+tr: 
+
+es: Ver las {n} obras
+tr: 
+
+es: Mapa de {nombre} por provincias
+tr: 
+
+es: Mapa de la provincia de {nombre} por distritos
+tr: 
+
+es: Presupuesto {anio} de su municipalidad, al {fecha}
+tr: 
+
+es: Presupuesto {anio} de sus {n} municipalidades, al {fecha}
+tr: 
+
+es: Gastó S/ {p} de cada S/ 100
+tr: 
+
+es: Gastaron S/ {p} de cada S/ 100
+tr: 
+
+es: La provincia tiene {n} habitantes: el presupuesto de sus municipalidades equivale a <b>{monto} por persona</b>.
+tr: 
+
+es: Es la número {puesto} de las {n} provincias de {region} por cuánto gastaron sus municipalidades de cada S/ 100.
+tr: 
+
+es: La Contraloría registra {obras} en la provincia a {corte}.
+tr: 
+
+es: En la provincia hay {obras} con presupuesto en {anio}, que cuestan {costo} en total, las haga quien las haga: municipalidades, Gobierno Regional o ministerios.
+tr: 
+
+es: Provincia de {nombre}, {region}: mapa y gasto de sus municipalidades {anio}
+tr: 
+
+es: Las municipalidades de la provincia de {nombre} ({region}) gastaron S/ {p} de cada S/ 100 de su presupuesto {anio}. Mira el mapa de sus distritos y entra a cada municipalidad.
+tr: 
+
+es: Porcentaje en cada región, dato de {anio}. En todo el Perú: {pais}%. El verde más oscuro es la mejor situación. En Lima se muestra Lima Metropolitana.
+tr: 
+
+es: Contratos en {region}
+tr: 
+
+es: Todo el Perú, al {fecha}
+tr: 
+
+es: El Estado gastó S/ {p} de cada S/ 100
+tr: 
+
+es: Las {n} regiones, de la que más gastó a la que menos
+tr: 
+
+es: Además hay <a href=\"varias-regiones/\">{obras}</a>, como carreteras y redes nacionales.
+tr: 
+
+es: {sitio}: presupuesto y gasto público del Perú, región por región
+tr: 
+
+es: El presupuesto público del Perú {anio} en simple: cuánto tiene cada región, cuánto ha gastado, cómo van sus obras, quién gobierna y qué resultados se ven. Con datos oficiales.
+tr: 
+
+es: Compara lo gastado con el tiempo transcurrido. Hoy ya pasó el {a}% del año: «va bien» es haber gastado al menos {b}%, y «va lento» es estar por debajo de {l}%.
+tr: 
+
+es: Se actualiza cada noche. Datos al {fecha}.
+tr: 
+
+es: Datos al {fecha}. Se actualizan a mano cada cierto tiempo, porque el portal no permite la descarga automática.
+tr: 
+
+es: Cada noche se busca el archivo más reciente; el actual es del {fecha}.
+tr: 
+
+es: Informe trimestral de la Contraloría; el actual es a {corte}. Cada noche se busca si hay uno nuevo.
+tr: 
+
+es: Listado del Tribunal de Contrataciones que el OECE renueva cada semana; el actual es al {fecha}.
+tr: 
+
+es: La comparación con {anio} sale del mismo archivo de gasto del MEF de ese año. El MEF publica totales por mes, así que «a esta fecha» es una aproximación: los meses completos más la parte proporcional del mes en curso, sobre el presupuesto con que cerró ese año.
+tr: 
+
+es: El total del país y el de cada región se compararon con la <a href=\"{url}\">{nombre}</a> y coinciden. Los contratos no se han contrastado con una segunda fuente.
+tr: 
+
+es: Cómo leer las cifras de {sitio} y de dónde salen
+tr: 
+
+es: Puesto {puesto} de {de} regiones en gasto, sin contar ministerios
+tr: 
+
+es: Puesto {puesto} de {de} regiones en gasto
+tr: 
+
+es: Presupuesto {anio}, al {fecha}
+tr: 
+
+es: El año {anio} ya terminó. Estas cifras se siguen ajustando unas semanas; las de {siguiente} aparecerán cuando el MEF las publique.
+tr: 
+
+es: Quedan {n} días para que termine el año.
+tr: 
+
+es: <b>Lima no se compara igual que las demás regiones.</b> Aquí se registra gran parte del gasto del gobierno central: de cada S/ 100, S/ {p} los manejan ministerios y entidades nacionales con sede en la capital.
+tr: 
+
+es: {nombre} tiene {personas} de habitantes: el presupuesto de su gobierno regional y sus municipalidades equivale a <b>{monto} por persona</b>.
+tr: 
+
+es: {nombre} tiene {personas} de habitantes: el presupuesto equivale a <b>{monto} por persona</b>.
+tr: 
+
+es: Mira cómo se gasta la plata de {nombre}: va gastando S/ {p} de cada S/ 100 de este año.
+tr: 
+
+es: Las {n} municipalidades de Lima Metropolitana
+tr: 
+
+es: Las {n} municipalidades de Lima Provincias
+tr: 
+
+es: Las {n} municipalidades
+tr: 
+
+es: Entre las {n} que tienen más de {monto}.
+tr: 
+
+es: Ver las {n} municipalidades
+tr: 
+
+es: Para obras hay {monto} y se gastó el {p}%. Son {n} obras con presupuesto.
+tr: 
+
+es: La Contraloría registra <a href=\"obras/#paralizadas\">{obras} en {nombre}</a> a {corte}.
+tr: 
+
+es: Con entidades públicas que tienen su sede en {nombre}, en {anio}.
+tr: 
+
+es: Ver los contratos de {nombre}
+tr: 
+
+es: Presupuesto de {nombre} {anio}: cuánto tiene y cuánto ha gastado
+tr: 
+
+es: {nombre} gastó {gastado} de {presupuesto} de su presupuesto público {anio}. Mira quién gobierna, quién gasta la plata, en qué, cómo van las obras y qué resultados se ven.
+tr: 
+
+es: En {anio} {quien} {penalidades} por {monto} a {contratistas}, por atrasos u otros incumplimientos del contrato. Solo aparecen las que cada entidad registró en el sistema de contrataciones: que no haya penalidades no significa que no hubo atrasos.
+tr: 
+
+es: {n} entidades
+tr: 
+
+es: {n} por atraso.
+tr: 
+
+es: {penalidades} de {quien}.
+tr: 
+
+es: Ver {n} más
+tr: 
+
+es: Inhabilitación desde el {desde}, definitiva
+tr: 
+
+es: Inhabilitación del {desde} al {hasta}
+tr: 
+
+es: Contrató como integrante de {consorcio}; el monto es el del contrato completo.
+tr: 
+
+es: {contratos} por {monto} con fecha de firma dentro del periodo de inhabilitación, según el listado: {enlaces}.
+tr: 
+
+es: {contratos} por {monto} firmado antes de la sanción: {enlaces}.
+tr: 
+
+es: {contratos} por {monto} firmados antes de la sanción: {enlaces}.
+tr: 
+
+es: Motivo: {motivo}.
+tr: 
+
+es: {periodo} (resolución {resolucion}).
+tr: 
+
+es: Empresas y personas con contratos de {anio} que figuran en el listado de inhabilitados para contratar con el Estado del Tribunal de Contrataciones, al {fecha}. Una sanción puede estar suspendida por un juez o en revisión: la ficha oficial tiene el estado al día.
+tr: 
+
+es: Ver los otros {n}
+tr: 
+
+es: Municipalidades de {region}
+tr: 
+
+es: Son {n} habitantes de la provincia: el presupuesto equivale a <b>{monto} por persona</b>.
+tr: 
+
+es: Son {n} habitantes del distrito: el presupuesto equivale a <b>{monto} por persona</b>.
+tr: 
+
+es: Todas las municipalidades de {region} juntas gastaron S/ {p} de cada S/ 100.
+tr: 
+
+es: Archivo del JNE del {fecha}.
+tr: 
+
+es: , unos {monto} por persona
+tr: 
+
+es: De cada S/ 100 de su presupuesto, <b>S/ {p} vienen del canon y las regalías</b>{por_persona}: plata que llega sobre todo por la minería, el gas, el petróleo u otros recursos que se explotan en su región (y, en algunas zonas, por las aduanas), y que por ley se usa sobre todo en obras. De esa plata gastó S/ {gastado} de cada S/ 100.
+tr: 
+
+es: Tiene {obras} con presupuesto este año.
+tr: 
+
+es: De ellas, {avisos}.
+tr: 
+
+es: Y {n} más, en la lista de la provincia.
+tr: 
+
+es: Ver todas las obras de la provincia de {nombre}
+tr: 
+
+es: el distrito de {nombre}
+tr: 
+
+es: En {anio} firmó {contratos} por {monto} con {proveedores}. Datos al {fecha}.
+tr: 
+
+es: Un solo proveedor recibió S/ {p} de cada S/ 100 contratados. Puede ser una obra grande; vale la pena mirar cuál.
+tr: 
+
+es: S/ {p} de cada S/ 100 se contrataron de forma directa, sin concurso. La ley lo permite en casos como emergencias.
+tr: 
+
+es: Sin concurso (contratación directa): {monto}.
+tr: 
+
+es: {contratos}: S/ {p} de cada S/ 100 que contrató.
+tr: 
+
+es: {nombre}: presupuesto, alcalde y obras {anio}
+tr: 
+
+es: La {nombre} ({region}) gastó {gastado} de {presupuesto} en {anio}. Mira quién es su alcalde, en qué gasta, cómo van sus obras y a quién le contrata.
+tr: 
+
+es: Son {n}. Juntas tienen {presupuesto} para {anio} y gastaron {gastado}.
+tr: 
+
+es: Lima Metropolitana: {n} municipalidades
+tr: 
+
+es: Lima Provincias: {n} municipalidades
+tr: 
+
+es: Alcaldes según el archivo del JNE del {fecha}. Donde no aparece el alcalde, ese archivo no trae a quien ocupa hoy el cargo.
+tr: 
+
+es: Municipalidades de {region}: presupuesto, gasto y alcaldes {anio}
+tr: 
+
+es: Cuánto presupuesto tiene, cuánto ha gastado y quién es el alcalde de cada municipalidad de {region} en {anio}. Busca tu distrito.
+tr: 
+
+es: Obras de {nombre}
+tr: 
+
+es: {nombre} tiene {total} obras con presupuesto en {anio}. Aquí puedes buscar entre todas; abajo están las {n} de mayor costo y cada provincia tiene su lista completa.
+tr: 
+
+es: De sus {total} obras con presupuesto.
+tr: 
+
+es: Cuestan {costo} en total
+tr: 
+
+es: Estas {n} obras: el registro no dice en qué provincia está, o dice una que no aparece en el presupuesto de las municipalidades.
+tr: 
+
+es: En total, el Estado registra {n} inversiones activas en {nombre}, incluidas las que este año no tienen presupuesto.
+tr: 
+
+es: Obras públicas de {nombre} {anio}: costo, pagos y avance
+tr: 
+
+es: Las {total} obras públicas con presupuesto en {nombre}: cuánto cuestan, cuánto se ha pagado y cuánto han avanzado. Busca la de tu distrito.
+tr: 
+
+es: Obras de la provincia de {nombre}
+tr: 
+
+es: Tiene 1 obra con presupuesto en {anio}. Incluye las que hacen el Gobierno Regional, los ministerios y las municipalidades.
+tr: 
+
+es: Tiene {total} obras con presupuesto en {anio}, de la de mayor costo a la de menor. Incluye las que hacen el Gobierno Regional, los ministerios y las municipalidades.
+tr: 
+
+es: la provincia de {nombre}
+tr: 
+
+es: Las otras {n}
+tr: 
+
+es: Obras públicas de la provincia de {nombre}, {region} {anio}
+tr: 
+
+es: Las {total} obras públicas con presupuesto en la provincia de {nombre} ({region}): cuánto cuestan, cuánto se ha pagado y cuánto han avanzado.
+tr: 
+
+es: Estas {n} obras no están en una sola región: el Estado las registra como de varios departamentos. Suelen ser carreteras, redes o programas nacionales.
+tr: 
+
+es: Obras públicas en varias regiones del Perú {anio}
+tr: 
+
+es: Dato de {anio}. En todo el Perú: {pais}%.
+tr: 
+
+es: En {anio} era {valor}%: mejoró.
+tr: 
+
+es: En {anio} era {valor}%: empeoró.
+tr: 
+
+es: En {anio} era {valor}%: casi no cambió.
+tr: 
+
+es: Presupuesto {anio} para {rubro}: {monto} por persona.
+tr: 
+
+es: Lo que el INEI mide en la gente de {region}. Los datos salen de encuestas y llegan con uno o dos años de retraso; la plata de este año no explica el resultado de ayer, pero ayuda a hacer preguntas.
+tr: 
+
+es: En {anio} publicó {informes} sobre {quien}. Datos al {fecha}.
+tr: 
+
+es: {n} informes con presunta responsabilidad
+tr: 
+
+es: En {cuales} la Contraloría señaló presunta responsabilidad de {funcionarios}{penal}. «Presunta» quiere decir que falta investigar o sancionar: no es una condena.
+tr: 
+
+es: ; en {n} de ellos, de tipo penal (posible delito)
+tr: 
+
+es: Presunta responsabilidad {tipos} de {funcionarios}.
+tr: 
+
+es: Publicado el {fecha}.
+tr: 
+
+es: Se muestran {n} de {total}. Los demás están en el buscador de la Contraloría.
+tr: 
+
+es: {puesto} de {total}
+tr: 
+
+es: Puesto entre las municipalidades de la provincia de {provincia}; la 1 es la que más gastó de cada S/ 100. La que más: {mas}. La que menos: {menos}.
+tr: 
+
+es: Puesto entre las {n} municipalidades provinciales del Perú que atienden a entre {min} y {max} habitantes. La del medio gastó S/ {medio} de cada S/ 100; esta, S/ {esta}.
+tr: 
+
+es: Puesto entre las {n} municipalidades distritales del Perú que atienden a entre {min} y {max} habitantes. La del medio gastó S/ {medio} de cada S/ 100; esta, S/ {esta}.
+tr: 
+
+es: Aquí pesa el canon: S/ {p} de cada S/ 100 de su presupuesto vienen de allí
+tr: 
+
+es: esta tiene {veces} veces eso. {por_que}
+tr: 
+
+es: En ese mismo grupo, la del medio tiene {monto} por persona; {nota}.
+tr: 
+
+es: {nombre} (funciones regionales)
+tr: 
+
+es: Consorcio de {empresas}: ver quiénes son
+tr: 
+
+es: {contratos} con {entidades}.
+tr: 
+
+es: Contratos de {nombre}
+tr: 
+
+es: Las entidades públicas con sede en {nombre} firmaron {contratos} en {anio} por {monto}. Datos al {fecha}.
+tr: 
+
+es: Son los contratos registrados en el sistema de contrataciones del Estado (SEACE) de procesos convocados desde {anio}. Las compras menores no pasan por ese sistema, y no se cuentan los ministerios con sede en Lima aunque compren para {nombre}.
+tr: 
+
+es: Participa en {n} contratos de consorcios.
+tr: 
+
+es: <b>S/ {p}</b> de cada S/ 100, sin concurso
+tr: 
+
+es: {parte} de {total}
+tr: 
+
+es: <b>S/ {p}</b> de cada S/ 100, a un solo proveedor
+tr: 
+
+es: las entidades con sede en {nombre} registraron
+tr: 
+
+es: {contratos} con {proveedores}.
+tr: 
+
+es: Los {n} contratos más grandes
+tr: 
+
+es: Contrató: {entidad}
+tr: 
+
+es: Firmado el {fecha}.
+tr: 
+
+es: No se suman {contratos} en dólares u otra moneda.
+tr: 
+
+es: Contratos del Estado en {nombre} {anio}: empresas y montos
+tr: 
+
+es: Qué empresas contratan con las entidades públicas de {nombre}, por cuánto y cómo fueron elegidas.
+tr: 
+
+es: millones
+tr: 
+
+es: millón
+tr: 
+
+es: mil
+tr: 
+
+es: Educación
+tr: 
+
+es: Salud
+tr: 
+
+es: Pistas, carreteras y transporte
+tr: 
+
+es: Administración del Estado
+tr: 
+
+es: Pensiones
+tr: 
+
+es: Seguridad y policía
+tr: 
+
+es: Agricultura y riego
+tr: 
+
+es: Justicia
+tr: 
+
+es: Cultura y deporte
+tr: 
+
+es: Limpieza pública y ambiente
+tr: 
+
+es: Programas sociales
+tr: 
+
+es: Agua y desagüe
+tr: 
+
+es: Vivienda y desarrollo urbano
+tr: 
+
+es: Electricidad y energía
+tr: 
+
+es: Defensa
+tr: 
+
+es: Pago de deudas
+tr: 
+
+es: Minería
+tr: 
+
+es: Internet y comunicaciones
+tr: 
+
+es: Turismo
+tr: 
+
+es: Comercio
+tr: 
+
+es: Trabajo
+tr: 
+
+es: Pesca
+tr: 
+
+es: Industria
+tr: 
+
+es: Relaciones exteriores
+tr: 
+
+es: Congreso
+tr: 
+
+es: Obras y equipamiento
+tr: 
+
+es: Sueldos del personal
+tr: 
+
+es: Compras y servicios
+tr: 
+
+es: Pensiones y ayudas sociales
+tr: 
+
+es: Transferencias a otras entidades
+tr: 
+
+es: Inversiones financieras
+tr: 
+
+es: Otros gastos
+tr: 
+
+es: Impuestos de todo el país
+tr: 
+
+es: Canon, regalías y aduanas
+tr: 
+
+es: Préstamos
+tr: 
+
+es: Cobros propios (tasas y multas)
+tr: 
+
+es: Aportes para pensiones y salud
+tr: 
+
+es: Foncomun (reparto a municipios)
+tr: 
+
+es: Foncor (reparto a regiones)
+tr: 
+
+es: Impuestos municipales
+tr: 
+
+es: Donaciones y transferencias
+tr: 
+
+es: soles
+tr: 
+
+es: Va bien
+tr: 
+
+es: Va regular
+tr: 
+
+es: Va lento
+tr: 
+
+es: enero
+tr: 
+
+es: febrero
+tr: 
+
+es: marzo
+tr: 
+
+es: abril
+tr: 
+
+es: mayo
+tr: 
+
+es: junio
+tr: 
+
+es: julio
+tr: 
+
+es: agosto
+tr: 
+
+es: septiembre
+tr: 
+
+es: octubre
+tr: 
+
+es: noviembre
+tr: 
+
+es: diciembre
+tr: 
+
+es: {nombre} (provincial)
+tr: 
+
+es: {dia} de {mes} de {anio}
+tr: 
+
+es: {mes} de {anio}
+tr: 
+
+es: Personas en pobreza
+tr: 
+
+es: No les alcanza para la canasta básica de consumo
+tr: 
+
+es: Niños con anemia
+tr: 
+
+es: De 6 meses a 5 años
+tr: 
+
+es: Niños con desnutrición crónica
+tr: 
+
+es: Menores de 5 años
+tr: 
+
+es: Acceso a agua segura
+tr: 
+
+es: Personas con agua de una fuente mejorada
+tr: 
+
+es: Hogares con luz eléctrica
+tr: 
+
+es: De red pública
+tr: 
+
+es: Hogares con internet
+tr: 
+
+es: No saben leer ni escribir
+tr: 
+
+es: Personas de 15 años a más
+tr: 

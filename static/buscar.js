@@ -7,7 +7,7 @@ function buscar(){const v=N(b.value).trim().split(/\s+/).filter(Boolean);R.textC
 // Primero lo que empieza con lo escrito, luego lo que lo tiene en el nombre, al final lo que coincide por el lugar.
 const s=[[],[],[]];for(const e of I){if(!v.every(w=>e.k.includes(w)||e.x.includes(w)))continue;s[e.k.startsWith(v[0])&&v.every(w=>e.k.includes(w))?0:v.every(w=>e.k.includes(w))?1:2].push(e)}
 const o=s[0].concat(s[1],s[2]);for(const e of o.slice(0,8)){const li=document.createElement('li'),a=document.createElement('a'),n=document.createElement('b'),d=document.createElement('span');a.href=e.u;n.textContent=e.n;d.textContent=T[e.t]+(e.d?' · '+e.d:'');a.append(n,d);li.append(a);R.append(li)}
-R.hidden=!o.length;bc.textContent=o.length?(o.length>8?'Se muestran 8 de '+o.length+'. Escribe más para afinar.':''):'Nada coincide. Prueba con el nombre del distrito, de la obra o de la empresa.'}
+R.hidden=!o.length;bc.textContent=o.length?(o.length>8?'Se muestran 8 de #. Escribe más para afinar.'.replace('#',o.length):''):'Nada coincide. Prueba con el nombre del distrito, de la obra o de la empresa.'}
 b.addEventListener('focus',cargar);b.addEventListener('input',()=>{cargar();buscar()});
 b.addEventListener('keydown',e=>{if(e.key=='Enter'){const a=R.querySelector('a');if(a)location.href=a.href}});
 if(location.hash=='#b')b.focus();
